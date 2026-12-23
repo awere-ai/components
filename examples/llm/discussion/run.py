@@ -18,11 +18,10 @@ SYSTEM = {
 }
 
 
-def run(work, image=None, backend="apptainer"):
-    experiment = Experiment(work, "chat-room", "llm-agent", image=image, backend=backend)
+def run(work, image=None, backend="apptainer", *, l2=False):
+    experiment = Experiment(work, "chat-room", "llm-agent", l2=l2, image=image, backend=backend)
     spec = json.loads((HERE / "discussion.json").read_text())
-    if image:
-        spec["options"]["isolation"] = "L2"
+    spec["options"]["isolation"] = experiment.isolation
     with provider() as (port, requests):
         spec["network"], agents = loopback("openai", port, "alice-original", "bob-original")
         for name, agent in zip(SYSTEM, agents, strict=True):
@@ -61,4 +60,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     add_run_arguments(parser)
     args = parser.parse_args()
-    run(args.work, args.image, backend=args.backend)
+    run(args.work, args.image, backend=args.backend, l2=args.l2)

@@ -17,8 +17,9 @@ python -B -m examples.llm.tool-image.run "$chart_work/chat-completions" --api ch
 python -B -m examples.llm.tool-image.run "$chart_work/anthropic-messages" --api anthropic_messages
 ```
 
-Each command packs and installs the components and generates the two
-example projects' Python bindings from the `messages` release. It points
+Each command packs and installs the default builds and generates the two
+example projects' Python bindings from the `messages` release. At debug the
+runner passes `--allow-environment-mismatch`. It points
 the [OpenAI](../../../llm-agent/presets/openai.json) or
 [Anthropic](../../../llm-agent/presets/anthropic.json) preset at a fake HTTP
 provider bound to loopback. The first request leads to one `chart` call.
@@ -79,8 +80,8 @@ Sample measurements in bytes. ZIP sizes can vary with run metadata.
 The final export for each API holds one 182-byte PNG member by digest,
 despite sending the same bytes in three attempts. The base64 image also
 appears in one recorded request body, which is deduplicated across attempts.
-The [L2 walkthrough](../README.md#run-at-l2) runs the same
-checks in a sandbox.
+To run the same checks in a sandbox, install the pinned image and pass
+`--l2` with your backend. [L2 walkthrough](../README.md#run-at-l2)
 
 ## Use a real provider
 

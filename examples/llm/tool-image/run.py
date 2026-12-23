@@ -100,13 +100,12 @@ def check_completions(experiment, run, attempts, image):
         }
 
 
-def run(work, api, image_digest=None, backend="apptainer"):
+def run(work, api, image_digest=None, backend="apptainer", *, l2=False):
     experiment = Experiment(work, "llm-agent", "examples/llm/tool-image/components/task",
                             "examples/llm/tool-image/components/chart", bindings=BINDINGS,
-                            image=image_digest, backend=backend)
+                            l2=l2, image=image_digest, backend=backend)
     spec = json.loads((HERE / "tool-image.json").read_text())
-    if image_digest:
-        spec["options"]["isolation"] = "L2"
+    spec["options"]["isolation"] = experiment.isolation
     with provider(api) as (port, requests):
         spec["network"], (agent,) = loopback(PRESETS[api], port, "chart-model")
         agent["config"]["tools"] = [{"instance": "chart", "tool": TOOL}]
@@ -147,4 +146,4 @@ if __name__ == "__main__":
     add_run_arguments(parser)
     parser.add_argument("--api", choices=PRESETS, required=True)
     args = parser.parse_args()
-    run(args.work, args.api, args.image, backend=args.backend)
+    run(args.work, args.api, args.image, backend=args.backend, l2=args.l2)

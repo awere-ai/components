@@ -17,7 +17,8 @@ work=$(mktemp -d /tmp/awere-discussion.XXXXXXXX)
 python -B -m examples.llm.discussion.run "$work"
 ```
 
-The runner packs and installs `messages`, `chat-room` and `llm-agent`.
+The runner packs and installs the default builds of `messages`, `chat-room`
+and `llm-agent`. At debug it passes `--allow-environment-mismatch`.
 It fills in the agent instances from
 [`openai.json`](../../../llm-agent/presets/openai.json) and binds
 `http://provider.test/v1/chat/completions` to the fake's loopback port.
@@ -54,8 +55,8 @@ with post `#general/5`. These lines refer to the same turn in the two runs.
 #general/5 bob [bob-revised] Let's count at both times.
 ```
 
-See the [L2 walkthrough](../README.md#run-at-l2) to run the
-same branch in a sandbox.
+To run the same branch in a sandbox, install the pinned image and pass
+`--l2` with your backend. [L2 walkthrough](../README.md#run-at-l2)
 
 ## Use a real provider
 

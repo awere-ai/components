@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 from dataclasses import replace
 
 import awere_sdk as sdk
@@ -39,7 +38,7 @@ from test_agent import (
     user,
 )
 from test_anthropic import CALL, REDACTED, TEXT, THINKING, answer as anthropic_answer
-from test_debug import _command, _project
+from test_debug import _command, _project, _run_cli
 
 
 @pytest.fixture(scope="module")
@@ -102,11 +101,7 @@ def test_plan_rejects_malformed_nonselected_dialect(dialect_checkpoint):
     spec["instances"]["agent"]["config"][CHAT] = {"seed": "1"}
     invalid = experiment / "malformed-dialect.json"
     invalid.write_text(json.dumps(spec))
-    result = subprocess.run(
-        ["awere", "run", invalid.name, "--plan"],
-        cwd=experiment, env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90,
-    )
+    result = _run_cli(experiment, env, "awere", "run", invalid.name, "--plan")
     assert result.returncode != 0, result.stdout
     assert "/chat_completions/seed" in result.stdout
     assert "expected an integer, got a string" in result.stdout

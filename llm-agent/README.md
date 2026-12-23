@@ -142,7 +142,7 @@ checkpoint before the next provider request. The next request sends
 
 ```sh
 awere derive original <checkpoint> --changes another-model.json \
-  --source provider.test=live --name another-model
+  --source provider.test=live --name another-model --allow-environment-mismatch
 ```
 
 A derive can change any of the [common settings](#configuration) and the
@@ -352,6 +352,13 @@ tool rounds, or provider token accounting.
 Use public AWERE 0.9.1 with Python 3.12.3 or later and run these commands from
 `llm-agent/`. The agent uses only the standard library and the AWERE SDK.
 
+The default build pins the official `docker.io/library/python:3.12-slim`
+image for linux/amd64 at
+`sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd`.
+It ships `/bin/sh` and Python 3.12.16 as `python3` in `/usr/local/bin`,
+meeting AWERE's requirement for `/bin/sh` and `python3` 3.12.3 or later
+on `PATH`.
+
 ```sh
 (cd ../messages && awere-sdk pack)
 mkdir -p ../build/schema-cache
@@ -360,7 +367,7 @@ for schema in message prompt completion tool tool-call tool-result envelope; do
   awere-sdk schema sync "awere-ai.messages.$schema@1.0" --from ../messages/build --cache "$cache"
 done
 awere-sdk pack --cache "$cache"
-awere-sdk check awere_ai_llm_agent.agent:Agent --cache "$cache"
+awere-sdk check awere_ai_llm_agent.agent:Agent --cache "$cache" --allow-environment-mismatch
 pytest -m "not private"
 ```
 

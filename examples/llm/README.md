@@ -9,15 +9,16 @@ Run these commands from the repository root with Python 3.12.3 or later and
 `awere`, `awere-sdk` and `awere-verify` 0.9.1 on `PATH`. The examples pack the
 SDK projects into scratch directories, use ephemeral HTTP servers bound to
 `127.0.0.1`, and verify every run export. The providers use no credentials.
-The default runs use debug isolation and have no sandbox.
+The default runs use debug isolation and pass `--allow-environment-mismatch`
+to run image-declaring components with the host's Python. For sandboxed runs,
+use the [L2 walkthrough](#run-at-l2).
 
 ## Slow tests
 
 The tests run the loopback walkthroughs at debug and validate the live specs.
-Run them on Linux x86-64 with Landlock ABI 4 or newer, pytest in the AWERE
-environment, and the same CPython and static BusyBox as the image recipe
-below. Spec validation uses a local image and runs without Apptainer or
-provider requests.
+Run them on Linux x86-64 with Landlock ABI 4 or newer and pytest in the AWERE
+environment. Spec validation plans the default builds at L2 without launching
+a sandbox or contacting providers.
 
 ```bash
 test_scratch=$(mktemp -d /tmp/awere-example-tests.XXXXXXXX)
@@ -39,10 +40,8 @@ The full L2 walkthrough, including the containment check and sandboxed
 runs, is outside the automated tests.
 
 Use the same AWERE environment on a Linux x86-64 host with Apptainer or
-Bubblewrap, a local static BusyBox, and relocatable CPython. A uv-managed
-python-build-standalone or a CPython with no shared `libpython` dependency
-works. The mediator needs Landlock ABI 4 or newer. Set up scratch space and
-run the containment check for your backend.
+Bubblewrap. The mediator needs Landlock ABI 4 or newer. Set up scratch
+space and run the containment check for your backend.
 
 ```bash
 l2=$(mktemp -d /tmp/awere-examples-l2.XXXXXXXX)
@@ -65,26 +64,42 @@ backend=bubblewrap
 awere containment check --backend bubblewrap
 ```
 
-Build and import an OCI image from the active Python installation. The
-builder uses the standard library and `ldd` to collect the interpreter,
+Install the pinned Python image and run the examples at L2. The agent, room,
+and Echo use their default builds with the published digests.
+
+```bash
+awere install docker.io/library/python:3.12-slim@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd
+
+python -B -m examples.llm.discussion.run "$l2/discussion" --l2 --backend "$backend"
+python -B -m examples.llm.tool-image.run "$l2/chat-completions" \
+  --api chat_completions --l2 --backend "$backend"
+python -B -m examples.llm.tool-image.run "$l2/anthropic-messages" \
+  --api anthropic_messages --l2 --backend "$backend"
+```
+
+The runners use the current AWERE image store. If the pinned image is
+missing at an L2 launch, AWERE fetches it automatically. For an offline run,
+use a store that already holds the pinned image or follow the local recipe
+below. `--backend` defaults to `apptainer`.
+
+### Build a local image without a registry
+
+Use a local static BusyBox and relocatable CPython, such as a uv-managed
+python-build-standalone or a CPython with no shared `libpython` dependency.
+The builder uses the standard library and `ldd` to collect the interpreter,
 standard library and linked libraries needed by the examples.
 
 ```bash
 image=$(python -B examples/llm/build_image.py "$l2" --busybox "$(command -v busybox)")
 awere install "$l2/image-layout"
 awere list images
-
-python -B -m examples.llm.discussion.run "$l2/discussion" --image "$image" --backend "$backend"
-python -B -m examples.llm.tool-image.run "$l2/chat-completions" \
-  --api chat_completions --image "$image" --backend "$backend"
-python -B -m examples.llm.tool-image.run "$l2/anthropic-messages" \
-  --api anthropic_messages --image "$image" --backend "$backend"
 ```
 
-An already installed local Python image works too. Set `AWERE_IMAGE_STORE`
-to its store and pass its manifest digest as `--image`. The runners pack
-the components with that digest and use the selected backend for every L2
-attempt. `--backend` defaults to `apptainer`.
+Use `--image "$image"` in place of `--l2` in the runner commands above, or set
+`AWERE_IMAGE_STORE` to a store with an existing local image and pass its
+manifest digest as `--image`. The runners use `awere-sdk pack --image …`.
+Packing with another image gives different component and release digests
+from the published builds.
 [Containment checks](https://awere.dev/latest/guide/sandbox/containment/) ·
 [Offline images](https://awere.dev/latest/guide/sandbox/images/) ·
 [Sandbox tutorial](https://awere.dev/latest/tutorial/run-in-a-sandbox/)

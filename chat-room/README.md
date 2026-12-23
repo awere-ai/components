@@ -173,7 +173,8 @@ with the new model and the same conversation history.
 
 ```bash
 awere derive mixed cp-1-1 --changes change-model.json --name another-model \
-  --source provider.test=live --credential fixture=AWERE_ROOM_TEST_KEY
+  --source provider.test=live --credential fixture=AWERE_ROOM_TEST_KEY \
+  --allow-environment-mismatch
 ```
 
 [AWERE change sets](https://awere.dev/latest/guide/runs/apply-a-change-set/)
@@ -184,7 +185,8 @@ for defaults and the scheduling bound.
 ## Build
 
 Use AWERE 0.9.1 with Python 3.12.3 or later. Run these commands from
-`chat-room/`. The room and Echo are packed in one release.
+`chat-room/`. The room and Echo are packed in one release and use the same
+[pinned linux/amd64 Python image as the agent](../llm-agent/README.md#build-and-test).
 
 ```sh
 (cd ../messages && awere-sdk pack)
@@ -194,6 +196,6 @@ awere-sdk schema sync \
   awere-ai.messages.prompt@1.0 --from ../messages/build --cache "$cache"
 awere-sdk pack --cache "$cache"
 awere release check build
-awere-sdk check awere_ai_chat_room.room:Room --cache "$cache"
-awere-sdk check awere_ai_chat_room.echo:Echo --cache "$cache"
+awere-sdk check awere_ai_chat_room.room:Room --cache "$cache" --allow-environment-mismatch
+awere-sdk check awere_ai_chat_room.echo:Echo --cache "$cache" --allow-environment-mismatch
 ```

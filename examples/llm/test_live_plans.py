@@ -1,10 +1,7 @@
-"""Plan the shipped specs against an offline image and locally packed components."""
+"""Plan the shipped specs against the pinned image and default releases."""
 
 import importlib
 import json
-import shutil
-import subprocess
-import sys
 
 import pytest
 
@@ -16,23 +13,12 @@ BINDINGS = importlib.import_module("examples.llm.tool-image.run").BINDINGS
 @pytest.fixture(scope="module")
 def live_experiment(tmp_path_factory):
     work = tmp_path_factory.mktemp("live-plans")
-    busybox = shutil.which("busybox")
-    assert busybox, "The live plan tests require a local static BusyBox on PATH."
     with pytest.MonkeyPatch.context() as env:
-        env.setenv("AWERE_IMAGE_STORE", str(work / "images"))
-        env.setenv("XDG_CACHE_HOME", str(work / "cache"))
-        env.setenv("TMPDIR", str(work))
         for key in ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
             env.delenv(key, raising=False)
-        image = subprocess.check_output(
-            [sys.executable, "-B", EXAMPLES / "build_image.py", work, "--busybox", busybox],
-            text=True, timeout=120,
-        ).strip()
-        subprocess.run(["awere", "install", work / "image-layout"],
-                       cwd=work, check=True, timeout=120)
         return Experiment(
             work / "plan", "chat-room", "llm-agent", "examples/llm/tool-image/components/task",
-            "examples/llm/tool-image/components/chart", image=image, bindings=BINDINGS,
+            "examples/llm/tool-image/components/chart", l2=True, bindings=BINDINGS,
         )
 
 

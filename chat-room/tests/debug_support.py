@@ -14,6 +14,8 @@ AGENT = "awere-ai.llm-agent.agent"
 
 
 def run_cli(directory, *args, env=None):
+    if args[:2] in {("awere", "run"), ("awere", "derive"), ("awere", "rerun")}:
+        args += ("--allow-environment-mismatch",)
     return subprocess.run(
         args, cwd=directory, env=env, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90,

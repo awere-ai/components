@@ -5,6 +5,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tomllib
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -82,35 +83,60 @@ def chat_reply(model, message, finish="stop"):
 
 def add_run_arguments(parser):
     parser.add_argument("work", type=Path, help="empty scratch directory")
-    parser.add_argument("--image", help="installed OCI manifest digest for L2")
+    parser.add_argument("--l2", action="store_true", help="run at L2 with the pinned Python image")
+    parser.add_argument("--image", help="repack for L2 with an installed alternative image digest")
     parser.add_argument("--backend", choices=("apptainer", "bubblewrap"), default="apptainer",
                         help="L2 containment backend (default: apptainer)")
 
 
 class Experiment:
-    def __init__(self, work, *projects, bindings=None, image=None, backend="apptainer"):
+    def __init__(self, work, *projects, bindings=None, l2=False, image=None, backend="apptainer"):
         self.work = work.resolve()
         self.directory = self.work / "experiment"
         self.work.mkdir(parents=True, exist_ok=True)
         cache = self.work / "cache"
-        self.image = image
+        self.isolation = "L2" if l2 or image else "debug"
         self.backend = backend
-        self.environment = dict(os.environ, XDG_CACHE_HOME=str(cache),
+        # Keep AWERE's other caches in the work directory, but use the caller's image
+        # store, found by AWERE's own rule in the caller's directory, so an installed
+        # pinned image is found.
+        store = os.environ.get("AWERE_IMAGE_STORE")
+        if store:
+            store = os.path.abspath(store)
+        else:
+            xdg = os.environ.get("XDG_CACHE_HOME")
+            base = xdg if xdg and os.path.isabs(xdg) else str(Path.home() / ".cache")
+            store = str(Path(base) / "awere" / "images")
+        self.environment = dict(os.environ, XDG_CACHE_HOME=str(cache), AWERE_IMAGE_STORE=store,
                                 APPTAINER_CACHEDIR=str(cache / "apptainer"),
                                 APPTAINER_TMPDIR=str(self.work), TMPDIR=str(self.work),
                                 PYTHONDONTWRITEBYTECODE="1")
         self.command("awere", "init", self.directory, cwd=self.work)
         for project in ("messages", *projects):
             name = Path(project).name
+            project_root = ROOT / project
             source = self.work / "projects" / name
-            shutil.copytree(ROOT / project / "src", source / "src",
+            shutil.copytree(project_root / "src", source / "src",
                             ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
-            shutil.copyfile(ROOT / project / "pyproject.toml", source / "pyproject.toml")
+            conformance = project_root / "conformance.py"
+            if conformance.is_file():
+                shutil.copyfile(conformance, source / conformance.name)
+            settings = (project_root / "pyproject.toml").read_text()
+            if image and name != "messages":
+                # The SDK retains the project reference when --image overrides the digest.
+                settings = "".join(line for line in settings.splitlines(keepends=True)
+                                   if not line.startswith("image-reference ="))
+            (source / "pyproject.toml").write_text(settings)
             release = self.work / "releases" / name
             if name != "messages":
                 self.command("awere-sdk", "schema", "sync", *(bindings or {}).get(name, ()),
                              "--from", self.work / "releases" / "messages", "--cache", cache, cwd=source)
             args = ("--image", image) if image and name != "messages" else ()
+            if l2 and not image and project.startswith("examples/"):
+                # The example-only components need the same image as Agent at L2.
+                agent = (ROOT / "llm-agent" / "pyproject.toml").read_text()
+                pinned = tomllib.loads(agent)["tool"]["awere-sdk"]
+                args = ("--image", pinned["image"], "--image-reference", pinned["image-reference"])
             self.command("awere-sdk", "pack", source, "-o", release, "--cache", cache, *args)
             self.command("awere", "install", release)
 
@@ -126,8 +152,9 @@ class Experiment:
         return result.stdout
 
     def execute(self, *args):
-        backend = ("--backend", self.backend) if self.image else ()
-        result = self.command("awere", *args, *backend, show=True)
+        options = ("--backend", self.backend) if self.isolation == "L2" else (
+            "--allow-environment-mismatch",)
+        result = self.command("awere", *args, *options, show=True)
         assert ": succeeded" in result, result
 
     def checkpoint(self, run):

@@ -49,11 +49,17 @@ class HeaderAgent(Agent):
 """
 
 
-def _command(cwd, env, *args):
-    result = subprocess.run(
+def _run_cli(cwd, env, *args):
+    if args[:2] in {("awere", "run"), ("awere", "derive"), ("awere", "rerun")}:
+        args += ("--allow-environment-mismatch",)
+    return subprocess.run(
         args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90,
     )
+
+
+def _command(cwd, env, *args):
+    result = _run_cli(cwd, env, *args)
     assert result.returncode == 0, f"{args}:\n{result.stdout}"
     return result.stdout
 
@@ -166,6 +172,8 @@ def test_debug_recording(tmp_path, api):
     anthropic = api == "anthropic_messages"
     env = os.environ.copy()
     env["AWERE_TEST_DUMMY"] = secrets.token_hex(16)
+    env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
+    env["TMPDIR"] = str(tmp_path)
 
     def run(*args, directory=tmp_path):
         return _command(directory, env, *args)
