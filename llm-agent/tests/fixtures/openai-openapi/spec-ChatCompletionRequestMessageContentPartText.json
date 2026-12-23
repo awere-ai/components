@@ -1,0 +1,28 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestMessageContentPartText",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "Text content part",
+  "description": "Learn about [text inputs](https://developers.openai.com/api/docs/guides/text).\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "text",
+    "description": "The type of the content part."
+   },
+   "text": {
+    "type": "string",
+    "description": "The text content."
+   },
+   "prompt_cache_breakpoint": {
+    "$ref": "#/components/schemas/PromptCacheBreakpointParam"
+   }
+  },
+  "required": [
+   "type",
+   "text"
+  ]
+ }
+}

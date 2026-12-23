@@ -1,0 +1,20 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ResponseFormatJsonObject",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "JSON object",
+  "description": "JSON object response format. An older method of generating JSON responses.\nUsing `json_schema` is recommended for models that support it. Note that the\nmodel will not generate JSON without a system or user message instructing it\nto do so.\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "description": "The type of response format being defined. Always `json_object`.",
+    "const": "json_object"
+   }
+  },
+  "required": [
+   "type"
+  ]
+ }
+}

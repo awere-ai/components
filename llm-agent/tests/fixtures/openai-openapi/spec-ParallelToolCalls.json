@@ -1,0 +1,10 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ParallelToolCalls",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "description": "Whether to enable [parallel function calling](https://developers.openai.com/api/docs/guides/function-calling#parallel-function-calling) during tool use.",
+  "type": "boolean",
+  "default": true
+ }
+}

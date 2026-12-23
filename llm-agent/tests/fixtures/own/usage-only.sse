@@ -1,0 +1,6 @@
+data: {"choices":[{"index":0,"delta":{"content":"Four."},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}}}
+
+data: [DONE]
+

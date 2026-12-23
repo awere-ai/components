@@ -1,0 +1,25 @@
+{
+  "_doc": "https://api-docs.deepseek.com/api/create-chat-completion",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": "Check the sum.",
+        "content": "Four."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "model": "example-model",
+  "usage": {
+    "prompt_tokens": 7,
+    "completion_tokens": 4,
+    "prompt_tokens_details": {
+      "cached_tokens": 3
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 2
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestMessageContentPartAudio",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "Audio content part",
+  "description": "Learn about [audio inputs](https://developers.openai.com/api/docs/guides/audio).\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "input_audio",
+    "description": "The type of the content part. Always `input_audio`."
+   },
+   "input_audio": {
+    "type": "object",
+    "properties": {
+     "data": {
+      "type": "string",
+      "description": "Base64 encoded audio data."
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "wav",
+       "mp3"
+      ],
+      "description": "The format of the encoded audio data. Currently supports \"wav\" and \"mp3\".\n"
+     }
+    },
+    "required": [
+     "data",
+     "format"
+    ]
+   },
+   "prompt_cache_breakpoint": {
+    "$ref": "#/components/schemas/PromptCacheBreakpointParam"
+   }
+  },
+  "required": [
+   "type",
+   "input_audio"
+  ]
+ }
+}

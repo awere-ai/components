@@ -1,0 +1,51 @@
+{
+  "config": {
+    "api": "chat_completions",
+    "model": "<model>",
+    "path": "/v1/chat/completions"
+  },
+  "route": {
+    "api.openai.com": {
+      "target": "real",
+      "scheme": "https",
+      "methods": [
+        "POST"
+      ],
+      "paths": [
+        "/v1/chat/completions"
+      ],
+      "query": [],
+      "request_headers": [
+        "content-type",
+        "authorization"
+      ],
+      "response_headers": [
+        "content-type",
+        "retry-after"
+      ],
+      "duration_source": {
+        "kind": "declared",
+        "duration": "1"
+      },
+      "timeout": "600",
+      "limits": {
+        "requests": 4545,
+        "bytes": 67108864
+      },
+      "side_effects": true,
+      "credentials": [
+        "llm-provider"
+      ]
+    }
+  },
+  "need": "provider",
+  "source": [
+    "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml"
+  ],
+  "retrieved": "2026-12-22",
+  "status": "from the documentation, not tested",
+  "notes": [
+    "4545 requests cover 100 room turns plus the opening Prompt, 8 tool rounds and 4 retries. See presets/README.md to size the limit.",
+    "Uses max_completion_tokens, which includes reasoning tokens."
+  ]
+}

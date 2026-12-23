@@ -1,0 +1,12 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestToolMessageContentPart",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "oneOf": [
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestMessageContentPartText"
+   }
+  ]
+ }
+}

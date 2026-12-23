@@ -1,0 +1,24 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionTool",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "Function tool",
+  "description": "A function tool that can be used to generate a response.\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "function",
+    "description": "The type of the tool. Currently, only `function` is supported."
+   },
+   "function": {
+    "$ref": "#/components/schemas/FunctionObject"
+   }
+  },
+  "required": [
+   "type",
+   "function"
+  ]
+ }
+}

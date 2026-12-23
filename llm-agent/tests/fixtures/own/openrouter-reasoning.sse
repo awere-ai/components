@@ -1,0 +1,14 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"","reasoning":"Check","reasoning_details":[{"type":"reasoning.text","text":"Check","format":"unknown","index":0}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"reasoning":" the","reasoning_details":[{"type":"reasoning.text","text":" the","format":"unknown","index":0}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"reasoning":" latch.\n","reasoning_details":[{"type":"reasoning.text","text":" latch.\n","format":"unknown","index":0}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"The latch is closed."},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":5}}}
+
+data: [DONE]
+

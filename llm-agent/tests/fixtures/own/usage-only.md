@@ -1,0 +1,1 @@
+[Wire format](https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml)

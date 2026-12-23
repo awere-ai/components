@@ -1,0 +1,48 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestMessageContentPartImage",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "Image content part",
+  "description": "Learn about [image inputs](https://developers.openai.com/api/docs/guides/images-vision).\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "image_url",
+    "description": "The type of the content part."
+   },
+   "image_url": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "A fully qualified image URL or a Base64 data URL with the image's media type. For a PNG, prefix the Base64 data with `data:image/png;base64,`.",
+      "format": "uri"
+     },
+     "detail": {
+      "type": "string",
+      "description": "Specifies the detail level of the image. Learn more in the [Vision guide](https://developers.openai.com/api/docs/guides/images-vision#choose-an-image-detail-level).",
+      "enum": [
+       "auto",
+       "low",
+       "high",
+       "original"
+      ],
+      "default": "auto"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   },
+   "prompt_cache_breakpoint": {
+    "$ref": "#/components/schemas/PromptCacheBreakpointParam"
+   }
+  },
+  "required": [
+   "type",
+   "image_url"
+  ]
+ }
+}

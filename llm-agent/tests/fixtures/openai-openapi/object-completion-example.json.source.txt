@@ -1,0 +1,4 @@
+source: https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas
+retrieved: 2026-12-22
+status: VERBATIM
+CreateChatCompletionResponse x-oaiMeta.example (image-input style response with refusal:null, annotations:[], prompt_tokens_details, completion_tokens_details)

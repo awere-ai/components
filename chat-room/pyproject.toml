@@ -1,0 +1,22 @@
+[project]
+name = "awere-ai-chat-room"
+version = "0.1.0"
+license = "Apache-2.0"
+requires-python = ">=3.12.3"
+dependencies = ["awere-sdk==0.9.1"]
+
+[dependency-groups]
+dev = ["awere==0.9.1", "awere-verify==0.9.1", "pytest"]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.awere-sdk]
+name = "awere-ai.chat-room"
+components = ["awere_ai_chat_room.room:Room", "awere_ai_chat_room.echo:Echo"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+markers = ["slow: runs a debug-isolation experiment through AWERE"]

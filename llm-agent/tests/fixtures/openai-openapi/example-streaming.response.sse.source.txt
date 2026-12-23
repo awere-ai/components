@@ -1,0 +1,5 @@
+source: https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml (info.version 2.3.0)
+retrieved: 2026-12-22
+path: POST /chat/completions x-oaiMeta.examples[title=Streaming].response (raw SSE)
+status: VERBATIM (extracted programmatically from x-oaiMeta/spec, no edits)
+NOTE: docs example is INCOMPLETE: contains line ': Intermediate chat completion chunks omitted.' (middle chunks missing); no usage chunk, no tool_calls.

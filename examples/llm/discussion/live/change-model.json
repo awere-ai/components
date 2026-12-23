@@ -1,0 +1,13 @@
+{
+  "format": "awere.change-set",
+  "version": 1,
+  "changes": [
+    {
+      "kind": "set_config",
+      "instance": "bob",
+      "set": {
+        "model": "mistralai/mistral-5-nano"
+      }
+    }
+  ]
+}

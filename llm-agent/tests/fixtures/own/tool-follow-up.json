@@ -1,0 +1,15 @@
+{
+  "_doc": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml",
+  "messages": [
+    {
+      "role": "tool",
+      "content": "Found it.",
+      "tool_call_id": "first"
+    },
+    {
+      "role": "tool",
+      "content": "Reported.",
+      "tool_call_id": "second"
+    }
+  ]
+}

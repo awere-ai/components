@@ -1,0 +1,9 @@
+[project]
+name = "example-chart"
+version = "0.1.0"
+requires-python = ">=3.12.3"
+dependencies = ["awere-sdk==0.9.1"]
+
+[tool.awere-sdk]
+name = "awere-ai.example-chart"
+components = ["example_chart.chart:Chart"]

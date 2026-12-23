@@ -1,0 +1,27 @@
+{
+  "format": "awere.run-spec",
+  "version": 1,
+  "components": {
+    "awere-ai.llm-agent.agent": "0.1.0",
+    "awere-ai.example-task.task": "0.1.0",
+    "awere-ai.example-chart.chart": "0.1.0"
+  },
+  "instances": {
+    "task": {"component": "awere-ai.example-task.task", "run_ending": true},
+    "chart": {"component": "awere-ai.example-chart.chart"}
+  },
+  "connections": [
+    {"from": "task.prompt", "to": "agent.prompt"},
+    {"from": "agent.completion", "to": "task.completion"},
+    {"from": "agent.tool_call", "to": "chart.call"},
+    {"from": "chart.result", "to": "agent.tool_result"}
+  ],
+  "options": {
+    "isolation": "debug",
+    "seed": 3,
+    "timebase": 1000,
+    "end": {"logical_end": "6"},
+    "checkpoints": ["1/2"],
+    "failure_preset": "strict"
+  }
+}

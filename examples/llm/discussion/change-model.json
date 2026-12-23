@@ -1,0 +1,7 @@
+{
+  "format": "awere.change-set",
+  "version": 1,
+  "changes": [
+    {"kind": "set_config", "instance": "bob", "set": {"model": "bob-revised"}}
+  ]
+}

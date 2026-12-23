@@ -1,0 +1,42 @@
+{
+  "format": "awere.run-spec",
+  "version": 1,
+  "components": {
+    "awere-ai.chat-room.room": "0.1.0",
+    "awere-ai.llm-agent.agent": "0.1.0"
+  },
+  "instances": {
+    "room": {
+      "component": "awere-ai.chat-room.room",
+      "run_ending": true,
+      "config": {
+        "members": ["alice", "bob"],
+        "channels": [{"name": "general", "members": "all"}],
+        "posting": "text",
+        "policy": "round_robin",
+        "rounds": 3,
+        "max_turns": 6,
+        "latency": "1",
+        "opening": [{
+          "sender": "host",
+          "to": {"kind": "channel", "channel": "general"},
+          "text": "When should we survey the neighborhood walking path?"
+        }]
+      }
+    }
+  },
+  "connections": [
+    {"from": "room.deliver", "to": "alice.prompt"},
+    {"from": "alice.completion", "to": "room.inbox"},
+    {"from": "room.deliver", "to": "bob.prompt"},
+    {"from": "bob.completion", "to": "room.inbox"}
+  ],
+  "options": {
+    "isolation": "debug",
+    "seed": 3,
+    "timebase": 1000,
+    "end": {"logical_end": "14"},
+    "checkpoints": ["13/2"],
+    "failure_preset": "strict"
+  }
+}

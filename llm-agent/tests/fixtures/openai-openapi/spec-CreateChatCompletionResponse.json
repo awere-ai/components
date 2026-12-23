@@ -1,0 +1,144 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/CreateChatCompletionResponse",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "description": "Represents a chat completion response returned by model, based on the provided input.",
+  "properties": {
+   "id": {
+    "type": "string",
+    "description": "A unique identifier for the chat completion."
+   },
+   "choices": {
+    "type": "array",
+    "description": "A list of chat completion choices. Can be more than one if `n` is greater than 1.",
+    "items": {
+     "type": "object",
+     "required": [
+      "finish_reason",
+      "index",
+      "message",
+      "logprobs"
+     ],
+     "properties": {
+      "finish_reason": {
+       "type": "string",
+       "description": "The reason the model stopped generating tokens. This will be `stop` if the model hit a natural stop point or a provided stop sequence,\n`length` if the maximum number of tokens specified in the request was reached,\n`content_filter` if content was omitted due to a flag from our content filters,\n`tool_calls` if the model called a tool, or `function_call` (deprecated) if the model called a function.\nRead the [Model Spec](https://model-spec.openai.com/2025-12-18.html) for more.\n",
+       "enum": [
+        "stop",
+        "length",
+        "tool_calls",
+        "content_filter",
+        "function_call"
+       ]
+      },
+      "index": {
+       "type": "integer",
+       "description": "The index of the choice in the list of choices."
+      },
+      "message": {
+       "$ref": "#/components/schemas/ChatCompletionResponseMessage"
+      },
+      "logprobs": {
+       "anyOf": [
+        {
+         "description": "Log probability information for the choice.",
+         "type": "object",
+         "properties": {
+          "content": {
+           "anyOf": [
+            {
+             "description": "A list of message content tokens with log probability information.",
+             "type": "array",
+             "items": {
+              "$ref": "#/components/schemas/ChatCompletionTokenLogprob"
+             }
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "refusal": {
+           "anyOf": [
+            {
+             "description": "A list of message refusal tokens with log probability information.",
+             "type": "array",
+             "items": {
+              "$ref": "#/components/schemas/ChatCompletionTokenLogprob"
+             }
+            },
+            {
+             "type": "null"
+            }
+           ]
+          }
+         },
+         "required": [
+          "content",
+          "refusal"
+         ]
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "created": {
+    "type": "integer",
+    "format": "unixtime",
+    "description": "The Unix timestamp (in seconds) of when the chat completion was created."
+   },
+   "model": {
+    "type": "string",
+    "description": "The model used for the chat completion."
+   },
+   "metadata": {
+    "$ref": "#/components/schemas/Metadata"
+   },
+   "service_tier": {
+    "$ref": "#/components/schemas/ServiceTier"
+   },
+   "system_fingerprint": {
+    "type": "string",
+    "deprecated": true,
+    "description": "This fingerprint represents the backend configuration that the model runs with.\n\nCan be used in conjunction with the `seed` request parameter to understand when backend changes have been made that might impact determinism.\n"
+   },
+   "object": {
+    "type": "string",
+    "description": "The object type, which is always `chat.completion`.",
+    "const": "chat.completion"
+   },
+   "usage": {
+    "$ref": "#/components/schemas/CompletionUsage"
+   },
+   "moderation": {
+    "anyOf": [
+     {
+      "$ref": "#/components/schemas/ChatCompletionModeration",
+      "description": "Moderation results for the request input and generated output, if moderated\ncompletions were requested.\n"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  "required": [
+   "choices",
+   "created",
+   "id",
+   "model",
+   "object"
+  ],
+  "x-oaiMeta": {
+   "name": "The chat completion object",
+   "group": "chat",
+   "example": "{\n  \"id\": \"chatcmpl-B9MHDbslfkBeAs8l4bebGdFOJ6PeG\",\n  \"object\": \"chat.completion\",\n  \"created\": 1741570283,\n  \"model\": \"gpt-6.3-astra\",\n  \"choices\": [\n    {\n      \"index\": 0,\n      \"message\": {\n        \"role\": \"assistant\",\n        \"content\": \"The image shows a wooden boardwalk path running through a lush green field or meadow. The sky is bright blue with some scattered clouds, giving the scene a serene and peaceful atmosphere. Trees and shrubs are visible in the background.\",\n        \"refusal\": null,\n        \"annotations\": []\n      },\n      \"logprobs\": null,\n      \"finish_reason\": \"stop\"\n    }\n  ],\n  \"usage\": {\n    \"prompt_tokens\": 1117,\n    \"completion_tokens\": 46,\n    \"total_tokens\": 1163,\n    \"prompt_tokens_details\": {\n      \"cached_tokens\": 0,\n      \"audio_tokens\": 0\n    },\n    \"completion_tokens_details\": {\n      \"reasoning_tokens\": 0,\n      \"audio_tokens\": 0,\n      \"accepted_prediction_tokens\": 0,\n      \"rejected_prediction_tokens\": 0\n    }\n  },\n  \"service_tier\": \"default\",\n  \"system_fingerprint\": \"fp_fc9f1d7035\"\n}\n"
+  }
+ }
+}

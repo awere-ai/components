@@ -1,0 +1,5 @@
+source: https://docs.vllm.ai/en/latest/features/reasoning_outputs.html
+retrieved: 2026-12-22
+status: VERBATIM
+raw lines 95-117 of vllm-reasoning.md
+Source markdown: docs/features/reasoning_outputs.md @main

@@ -1,0 +1,9 @@
+[project]
+name = "example-task"
+version = "0.1.0"
+requires-python = ">=3.12.3"
+dependencies = ["awere-sdk==0.9.1"]
+
+[tool.awere-sdk]
+name = "awere-ai.example-task"
+components = ["example_task.task:Task"]

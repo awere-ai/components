@@ -1,0 +1,4 @@
+source: https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas
+retrieved: 2026-12-22
+status: VERBATIM
+CreateChatCompletionStreamResponse x-oaiMeta.example (single SSE chunk JSON, not wrapped in data:)

@@ -1,0 +1,29 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionToolChoiceOption",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "description": "Controls which (if any) tool is called by the model.\n`none` means the model will not call any tool and instead generates a message.\n`auto` means the model can pick between generating a message or calling one or more tools.\n`required` means the model must call one or more tools.\nSpecifying a particular tool via `{\"type\": \"function\", \"function\": {\"name\": \"my_function\"}}` forces the model to call that tool.\n\n`none` is the default when no tools are present. `auto` is the default if tools are present.\n",
+  "oneOf": [
+   {
+    "type": "string",
+    "title": "Tool choice mode",
+    "description": "`none` means the model will not call any tool and instead generates a message. `auto` means the model can pick between generating a message or calling one or more tools. `required` means the model must call one or more tools.\n",
+    "enum": [
+     "none",
+     "auto",
+     "required"
+    ]
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionAllowedToolsChoice"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionNamedToolChoice"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionNamedToolChoiceCustom"
+   }
+  ]
+ }
+}

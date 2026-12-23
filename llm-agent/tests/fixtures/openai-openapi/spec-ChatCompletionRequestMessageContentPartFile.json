@@ -1,0 +1,41 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestMessageContentPartFile",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "File content part",
+  "description": "Learn about [file inputs](https://developers.openai.com/api/docs/guides/text) for text generation.\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "file",
+    "description": "The type of the content part. Always `file`."
+   },
+   "file": {
+    "type": "object",
+    "properties": {
+     "filename": {
+      "type": "string",
+      "description": "The name of the file, used when passing the file to the model as a\nstring.\n"
+     },
+     "file_data": {
+      "type": "string",
+      "description": "The base64 encoded file data, used when passing the file to the model\nas a string.\n"
+     },
+     "file_id": {
+      "type": "string",
+      "description": "The ID of an uploaded file to use as input.\n"
+     }
+    }
+   },
+   "prompt_cache_breakpoint": {
+    "$ref": "#/components/schemas/PromptCacheBreakpointParam"
+   }
+  },
+  "required": [
+   "type",
+   "file"
+  ]
+ }
+}

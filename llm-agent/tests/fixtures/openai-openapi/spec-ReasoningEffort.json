@@ -1,0 +1,26 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ReasoningEffort",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "anyOf": [
+   {
+    "type": "string",
+    "enum": [
+     "none",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "default": "medium",
+    "description": "Controls how much the model reasons. Lower effort can reduce latency and\nreasoning token use. Supported values and defaults depend on the model\nand API. Values can include `none`, `minimal`, `low`, `medium`, `high`,\n`xhigh`, and `max`.\n\nThe schema lists `medium` as the default. If you omit this field, the\nmodel's default can be `none`. If you need `medium`, set it explicitly\nwhen supported. A client that inserts `medium` can enable reasoning and\ncause the API to reject a custom `temperature` or `top_p`.\n\nWhen creating a response, use `reasoning.effort`. In Chat Completions,\nuse `reasoning_effort`. The same model can accept `max` on Responses\nand reject it on Chat Completions. Chat Completions can reject an\nexplicit `null`. See the\n[reasoning effort examples](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort).\n"
+   },
+   {
+    "type": "null"
+   }
+  ]
+ }
+}

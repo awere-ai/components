@@ -1,0 +1,24 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionAllowedToolsChoice",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "type": "object",
+  "title": "Allowed tools",
+  "description": "Constrains the tools available to the model to a pre-defined set.\n",
+  "properties": {
+   "type": {
+    "type": "string",
+    "const": "allowed_tools",
+    "description": "Allowed tool configuration type. Always `allowed_tools`."
+   },
+   "allowed_tools": {
+    "$ref": "#/components/schemas/ChatCompletionAllowedTools"
+   }
+  },
+  "required": [
+   "type",
+   "allowed_tools"
+  ]
+ }
+}

@@ -1,0 +1,143 @@
+{
+  "format": "awere.run-spec",
+  "version": 1,
+  "components": {
+    "awere-ai.llm-agent.agent": "0.1.0",
+    "awere-ai.example-task.task": "0.1.0",
+    "awere-ai.example-chart.chart": "0.1.0"
+  },
+  "instances": {
+    "task": {
+      "component": "awere-ai.example-task.task",
+      "run_ending": true
+    },
+    "chart": {
+      "component": "awere-ai.example-chart.chart"
+    },
+    "agent": {
+      "component": "awere-ai.llm-agent.agent",
+      "config": {
+        "api": "anthropic_messages",
+        "model": "claude-haiku-5-5",
+        "path": "/v1/messages",
+        "stream": true,
+        "max_output_tokens": 2048,
+        "anthropic_version": "2026-10-21",
+        "max_context_tokens": 16384,
+        "token_budget": 120000,
+        "tools": [
+          {
+            "instance": "chart",
+            "tool": {
+              "name": "chart",
+              "description": "Draw three bars.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "values": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9
+                    }
+                  }
+                },
+                "required": [
+                  "values"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "network": [
+        "api.anthropic.com"
+      ],
+      "network_bindings": {
+        "provider_key": "api.anthropic.com"
+      },
+      "credentials": {
+        "provider_key": "llm-provider"
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "task.prompt",
+      "to": "agent.prompt"
+    },
+    {
+      "from": "agent.completion",
+      "to": "task.completion"
+    },
+    {
+      "from": "agent.tool_call",
+      "to": "chart.call"
+    },
+    {
+      "from": "chart.result",
+      "to": "agent.tool_result"
+    }
+  ],
+  "options": {
+    "isolation": "L2",
+    "seed": 3,
+    "timebase": 1000,
+    "end": {
+      "logical_end": "5400"
+    },
+    "checkpoints": [
+      "1/2"
+    ],
+    "failure_preset": "strict"
+  },
+  "network": {
+    "routes": {
+      "api.anthropic.com": {
+        "target": "real",
+        "scheme": "https",
+        "methods": [
+          "POST"
+        ],
+        "paths": [
+          "/v1/messages"
+        ],
+        "query": [],
+        "request_headers": [
+          "content-type",
+          "authorization",
+          "x-api-key",
+          "anthropic-version",
+          "anthropic-beta"
+        ],
+        "response_headers": [
+          "content-type",
+          "retry-after"
+        ],
+        "duration_source": {
+          "kind": "declared",
+          "duration": "1"
+        },
+        "timeout": "600",
+        "limits": {
+          "requests": 4545,
+          "bytes": 67108864
+        },
+        "side_effects": true,
+        "credentials": [
+          "llm-provider"
+        ]
+      }
+    }
+  },
+  "credential_identities": {
+    "llm-provider": {
+      "use": "mediated",
+      "scope": "api.anthropic.com/v1/messages",
+      "placeholder": "example-provider-placeholder"
+    }
+  }
+}

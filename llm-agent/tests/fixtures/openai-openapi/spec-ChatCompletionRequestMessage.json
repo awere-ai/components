@@ -1,0 +1,30 @@
+{
+ "source": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml#/components/schemas/ChatCompletionRequestMessage",
+ "retrieved": "2026-12-22",
+ "status": "VERBATIM schema (YAML->JSON)",
+ "schema": {
+  "oneOf": [
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestDeveloperMessage"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestSystemMessage"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestUserMessage"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestAssistantMessage"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestToolMessage"
+   },
+   {
+    "$ref": "#/components/schemas/ChatCompletionRequestFunctionMessage"
+   }
+  ],
+  "discriminator": {
+   "propertyName": "role"
+  }
+ }
+}
