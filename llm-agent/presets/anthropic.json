@@ -4,7 +4,9 @@
     "model": "<model>",
     "path": "/v1/messages",
     "max_output_tokens": 4096,
-    "anthropic_version": "2026-10-21"
+    "anthropic_messages": {
+      "version": "2026-10-21"
+    }
   },
   "route": {
     "api.anthropic.com": {

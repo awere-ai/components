@@ -1,93 +1,115 @@
-"""Regression tests for derive, network outcomes, call IDs and preset limits."""
+"""Model and API derives, including retained history and queued Prompts."""
 
 import json
+import os
+import subprocess
 from dataclasses import replace
-from fractions import Fraction
 
 import awere_sdk as sdk
 import pytest
 
 from awere_ai_llm_agent.agent import Agent
-from awere_ai_llm_agent.retry import schedule
-from awere_ai_llm_agent.schemas import Cache, Reasoning, Retry
-from test_agent import (
-    FIXTURES, answer as chat_answer, attached, bind_open, config, driver_for, fixture, output,
-    p, send_result, stream_reply, t, tool, turn, user, waits,
+from awere_ai_llm_agent.schemas import AnthropicMessages, ChatCompletions, Config, Reasoning
+from dialect_support import (
+    ANTHROPIC,
+    APIS,
+    CHAT,
+    answer_for,
+    assert_pairing,
+    begin_calls,
+    calls_reply,
+    few_shot,
+    follow_up,
+    options,
+    request_at,
 )
-from test_anthropic import CALL, REDACTED, TEXT, THINKING, answer as anthropic_answer, result_message
-
-CHAT = "chat_completions"
-ANTHROPIC = "anthropic_messages"
-APIS = [CHAT, ANTHROPIC]
-
-
-def options(api):
-    return {"api": api, **({"max_output_tokens": 1024} if api == ANTHROPIC else {})}
-
-
-def answer(api):
-    return anthropic_answer() if api == ANTHROPIC else chat_answer()
-
-
-def request_at(requests, index=-1):
-    return json.loads(requests[index].body)
-
-
-def calls_reply(api, *ids, stream=False, reasoning=False):
-    # None explicitly represents an omitted ID in the fixture.
-    if api == CHAT:
-        calls = [{"type": "function", "function": {"name": "lookup", "arguments": "{}"},
-                  **({"id": id} if id is not None else {})} for id in ids]
-        message = {"tool_calls": calls}
-        if reasoning:
-            message.update(reasoning_content="Check the label.", reasoning_details=[{"data": "fixture" * 1000}])
-        if not stream:
-            return chat_answer(text=None, finish="tool_calls", **message)
-        message["tool_calls"] = [{"index": i, **call} for i, call in enumerate(calls)]
-        return stream_reply({"choices": [{"delta": message, "finish_reason": "tool_calls"}]})
-    blocks = [dict(CALL, id=id) if id is not None else {k: v for k, v in CALL.items() if k != "id"}
-              for id in ids]
-    if reasoning:
-        blocks[:0] = [THINKING, dict(REDACTED, data="Zml4" * 1000), TEXT]
-    if not stream:
-        return anthropic_answer("tool_use", blocks=blocks)
-    events = [("message_start", {"message": {"role": "assistant", "content": []}})]
-    for i, block in enumerate(blocks):
-        events.extend([("content_block_start", {"index": i, "content_block": block}),
-                       ("content_block_stop", {"index": i})])
-    events.extend([("message_delta", {"delta": {"stop_reason": "tool_use"}}), ("message_stop", {})])
-    body = "".join(f"event: {event}\ndata: {json.dumps(dict(payload, type=event))}\n\n"
-                   for event, payload in events)
-    return sdk.Fetched(200, (), body.encode())
+from test_agent import (
+    FIXTURES,
+    answer as chat_answer,
+    attached,
+    bind_open,
+    config,
+    driver_for,
+    output,
+    p,
+    send_result,
+    t,
+    tool,
+    turn,
+    user,
+)
+from test_anthropic import CALL, REDACTED, TEXT, THINKING, answer as anthropic_answer
+from test_debug import _command, _project
 
 
-def begin_calls(driver):
-    turn(driver, p.Prompt(messages=[user("Find it.")], tools=[tool("lookup")]))
+@pytest.fixture(scope="module")
+def dialect_checkpoint(tmp_path_factory):
+    root = tmp_path_factory.mktemp("dialect-derive")
+    env = os.environ.copy()
+    env.pop("AWERE_NETWORK_BINDINGS", None)
+    env["XDG_CACHE_HOME"] = str(root / "cache")
+    env["TMPDIR"] = str(root)
+
+    def run(*args, directory=root):
+        return _command(directory, env, *args)
+
+    schemas, release = _project(root, run)
+    experiment = root / "experiment"
+    run("awere", "init", str(experiment))
+    run("awere", "install", str(schemas), directory=experiment)
+    run("awere", "install", str(release), directory=experiment)
+    agent = "awere-ai.llm-agent.agent"
+    spec = {
+        "format": "awere.run-spec", "version": 1,
+        "components": {agent: "0.1.0"},
+        "instances": {"agent": {
+            "component": agent,
+            "config": config(api=ANTHROPIC, max_output_tokens=1024, anthropic_messages={"beta": ["test"]}).to_json(),
+        }},
+        "connections": [],
+        "options": {"seed": 3, "isolation": "debug", "end": {"logical_end": "2"}, "checkpoints": ["1"]},
+    }
+    (experiment / "original.json").write_text(json.dumps(spec))
+    assert "succeeded" in run("awere", "run", "original.json", directory=experiment)
+    checkpoints = json.loads(run("awere", "read", "checkpoints", "original", "--json",
+                                 directory=experiment))["checkpoints"]
+    checkpoint, = checkpoints
+    return experiment, checkpoint["name"], env
 
 
-def follow_up(driver, *ids, at):
-    turn(driver, p.Prompt(messages=[result_message(id, content=[p.PartText(text="Found it.")])
-                                    for id in ids] + [user("Continue.")]), at=at)
+@pytest.mark.slow
+@pytest.mark.parametrize(("name", "settings"), [
+    ("merge", {"set": {"api": CHAT, "path": "/v1/chat/completions", "chat_completions": {"seed": 7}}}),
+    ("replace", {"config": config(api=CHAT, model="replacement", chat_completions={"seed": 7}).to_json()}),
+    ("retained", {"set": {"api": CHAT}}),
+])
+def test_derive_switches_dialect_config(dialect_checkpoint, name, settings):
+    experiment, checkpoint, env = dialect_checkpoint
+    change = experiment / f"{name}.json"
+    change.write_text(json.dumps({
+        "format": "awere.change-set", "version": 1,
+        "changes": [{"kind": "set_config", "instance": "agent", **settings}],
+    }))
+    result = _command(experiment, env, "awere", "derive", "original", checkpoint,
+                      "--changes", change.name, "--name", name)
+    assert "succeeded" in result
 
 
-def few_shot(call_id):
-    return [
-        user("Example question."),
-        p.Message(role="assistant", content=[p.PartToolCall(id=call_id, name="lookup", arguments={})]),
-        result_message(call_id, content=[p.PartText(text="Found it.")]),
-        user("New question."),
-    ]
-
-
-def assert_pairing(body, api, expected):
-    if api == CHAT:
-        ids = [call["id"] for msg in body["messages"] for call in msg.get("tool_calls", [])]
-        results = [msg["tool_call_id"] for msg in body["messages"] if msg["role"] == "tool"]
-    else:
-        blocks = [block for msg in body["messages"] for block in msg["content"]]
-        ids = [block["id"] for block in blocks if block["type"] == "tool_use"]
-        results = [block["tool_use_id"] for block in blocks if block["type"] == "tool_result"]
-    assert ids == results == expected
+@pytest.mark.slow
+def test_plan_rejects_malformed_nonselected_dialect(dialect_checkpoint):
+    experiment, _, env = dialect_checkpoint
+    spec = json.loads((experiment / "original.json").read_text())
+    spec["instances"]["agent"]["config"][CHAT] = {"seed": "1"}
+    invalid = experiment / "malformed-dialect.json"
+    invalid.write_text(json.dumps(spec))
+    result = subprocess.run(
+        ["awere", "run", invalid.name, "--plan"],
+        cwd=experiment, env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90,
+    )
+    assert result.returncode != 0, result.stdout
+    assert "/chat_completions/seed" in result.stdout
+    assert "expected an integer, got a string" in result.stdout
 
 
 def assert_derive_evidence(driver, old_api, new_api, old_model, new_model, dropped):
@@ -101,7 +123,7 @@ def assert_derive_evidence(driver, old_api, new_api, old_model, new_model, dropp
 
 
 def test_chat_model_derive_drops_foreign_reasoning():
-    driver, requests = driver_for(calls_reply(CHAT, "call-1", reasoning=True), answer(CHAT))
+    driver, requests = driver_for(calls_reply(CHAT, "call-1", reasoning=True), answer_for(CHAT))
     with driver:
         begin_calls(driver)
         spent = driver.state.tokens_used
@@ -120,7 +142,7 @@ def test_chat_model_derive_drops_foreign_reasoning():
 
 
 def test_chat_omits_reasoning_from_prompt_assistant_entry():
-    driver, requests = driver_for(answer(CHAT))
+    driver, requests = driver_for(answer_for(CHAT))
     with driver:
         assistant = p.Message(role="assistant", content=[
             p.PartText(text="Example answer."), p.PartReasoning(text="Example reasoning."),
@@ -130,11 +152,32 @@ def test_chat_omits_reasoning_from_prompt_assistant_entry():
         assert [event["count"] for event in driver.evidence if event["event"] == "reasoning_dropped"] == [1]
 
 
+def test_derive_chat_token_field_updates_next_request():
+    driver, requests = driver_for(chat_answer(), chat_answer(), max_output_tokens=1024)
+    with driver:
+        turn(driver, p.Prompt(messages=[user("First")]))
+        assert request_at(requests)["max_completion_tokens"] == 1024
+        previous = driver.component.config
+        floor = driver.state.history.thinking_floor
+        changed = replace(previous, chat_completions=ChatCompletions(token_field="max_tokens"))
+        with driver.restored(driver.capture(), config=changed) as derived:
+            turn(derived, p.Prompt(messages=[user("Second")]), at=2)
+            assert derived.state.history.thinking_floor == floor == 0
+            assert request_at(requests) == {
+                "model": "example-model", "stream": False, "max_tokens": 1024,
+                "messages": [
+                    {"role": "user", "content": "First"},
+                    {"role": "assistant", "content": "Four."},
+                    {"role": "user", "content": "Second"},
+                ],
+            }
+
+
 def test_anthropic_model_derive_preserves_thinking_in_attached_tool_loop():
     call = dict(CALL, id="call-1")
     blocks = [THINKING, REDACTED, call]
     driver, requests = driver_for(
-        anthropic_answer("tool_use", blocks=blocks), answer(ANTHROPIC),
+        anthropic_answer("tool_use", blocks=blocks), answer_for(ANTHROPIC),
         api=ANTHROPIC, max_output_tokens=4096, max_context_tokens=8192,
         reasoning=Reasoning(budget_tokens=2048), tools=[attached()],
     )
@@ -155,7 +198,7 @@ def test_anthropic_model_derive_preserves_thinking_in_attached_tool_loop():
 
 def test_derive_converts_tool_and_reasoning_history_across_both_apis():
     driver, requests = driver_for(calls_reply(CHAT, "call-1", reasoning=True),
-                                  calls_reply(ANTHROPIC, "call-2", reasoning=True), answer(CHAT))
+                                  calls_reply(ANTHROPIC, "call-2", reasoning=True), answer_for(CHAT))
     with driver:
         begin_calls(driver)
         other = config(**options(ANTHROPIC), model="anthropic-model")
@@ -179,11 +222,11 @@ def test_derive_round_trip_with_anthropic_and_openai_presets():
     presets = FIXTURES.parents[1] / "presets"
     anthropic = json.loads((presets / "anthropic.json").read_text())["config"]
     openai = json.loads((presets / "openai.json").read_text())["config"]
-    anthropic |= {"model": "claude", "anthropic_beta": ["test-beta"], "cache": Cache(auto=True),
-                  "max_context_tokens": 16384, "output_reserve": 8192}
+    anthropic |= {"model": "claude", "max_context_tokens": 16384, "output_reserve": 8192}
+    anthropic["anthropic_messages"].update(beta=["test-beta"], cache={"auto": True})
     openai |= {"model": "openai", "max_context_tokens": 16384, "output_reserve": 2048}
     driver, requests = driver_for(
-        anthropic_answer(blocks=[THINKING, TEXT]), answer(CHAT), answer(ANTHROPIC), **anthropic,
+        anthropic_answer(blocks=[THINKING, TEXT]), answer_for(CHAT), answer_for(ANTHROPIC), **anthropic,
     )
     with driver:
         turn(driver)
@@ -197,16 +240,16 @@ def test_derive_round_trip_with_anthropic_and_openai_presets():
                 assert requests[-1].path == anthropic["path"]
                 assert request_at(requests)["cache_control"] == {"type": "ephemeral"}
                 assert request_at(requests)["messages"][1]["content"] == [TEXT]
-                assert messages.component.config.anthropic_beta == ["test-beta"]
-                assert messages.component.config.anthropic_version == anthropic["anthropic_version"]
+                assert messages.component.config.anthropic_settings.beta == ["test-beta"]
+                assert messages.component.config.anthropic_settings.version == anthropic["anthropic_messages"]["version"]
                 assert messages.component.config.output_reserve == 8192
 
 
 def test_api_round_trip_converts_cited_assistant_reply_to_neutral_text():
     cited = {**TEXT, "citations": [{"type": "search_result_location", "cited_text": "The label."}]}
     document = {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "The label."}}
-    driver, requests = driver_for(anthropic_answer(blocks=[cited, document]), answer(ANTHROPIC),
-                                  anthropic_version="2023-06-01", **options(ANTHROPIC))
+    driver, requests = driver_for(anthropic_answer(blocks=[cited, document]), answer_for(ANTHROPIC),
+                                  anthropic_messages={"version": "2023-06-01"}, **options(ANTHROPIC))
     with driver:
         turn(driver)
         with driver.restored(driver.capture(), config=config()) as chat:
@@ -222,7 +265,7 @@ def test_api_round_trip_converts_cited_assistant_reply_to_neutral_text():
 def test_api_derive_rewrites_completed_and_pending_call_ids():
     first, second = "functions.lookup:0", "functions.lookup:1"
     driver, requests = driver_for(
-        calls_reply(CHAT, first, "awere_1"), calls_reply(CHAT, second), answer(ANTHROPIC), answer(ANTHROPIC),
+        calls_reply(CHAT, first, "awere_1"), calls_reply(CHAT, second), answer_for(ANTHROPIC), answer_for(ANTHROPIC),
     )
     with driver:
         begin_calls(driver)
@@ -245,7 +288,7 @@ def test_api_derive_rewrites_completed_and_pending_call_ids():
 
 def test_api_derive_rewrites_pending_attached_call_id():
     call_id = "functions.lookup:0"
-    driver, requests = driver_for(calls_reply(CHAT, call_id), answer(ANTHROPIC), tools=[attached()])
+    driver, requests = driver_for(calls_reply(CHAT, call_id), answer_for(ANTHROPIC), tools=[attached()])
     with driver:
         turn(driver)
         assert driver.outputs(Agent.tool_call)[0].value.call_id == call_id
@@ -262,7 +305,7 @@ def test_api_derive_rewrites_pending_attached_call_id():
 ], ids=["rewrite-queued-id", "reserve-queued-id"])
 def test_api_derive_converts_queued_call_ids(pending_id, queued_id, wire_ids):
     driver, requests = driver_for(
-        calls_reply(CHAT, pending_id), answer(ANTHROPIC), answer(ANTHROPIC), tools=[attached()],
+        calls_reply(CHAT, pending_id), answer_for(ANTHROPIC), answer_for(ANTHROPIC), tools=[attached()],
     )
     with driver:
         turn(driver)
@@ -290,8 +333,8 @@ def test_api_derive_converts_queued_call_ids(pending_id, queued_id, wire_ids):
 def test_api_derive_reassigns_alias_that_now_matches_a_queued_id():
     original = "functions.lookup:0"
     driver, requests = driver_for(
-        calls_reply(CHAT, original), answer(ANTHROPIC), calls_reply(CHAT, "pending"),
-        answer(ANTHROPIC), answer(ANTHROPIC), tools=[attached()],
+        calls_reply(CHAT, original), answer_for(ANTHROPIC), calls_reply(CHAT, "pending"),
+        answer_for(ANTHROPIC), answer_for(ANTHROPIC), tools=[attached()],
     )
     with driver:
         turn(driver)
@@ -347,7 +390,7 @@ def test_api_derive_refuses_incompatible_queued_prompt(queued, code):
 
 def test_api_derive_accepts_queued_reset_with_leading_instructions():
     driver, requests = driver_for(
-        calls_reply(CHAT, "pending"), answer(ANTHROPIC), answer(ANTHROPIC), tools=[attached()],
+        calls_reply(CHAT, "pending"), answer_for(ANTHROPIC), answer_for(ANTHROPIC), tools=[attached()],
     )
     with driver:
         turn(driver)
@@ -407,7 +450,7 @@ def test_api_derive_checks_received_result_while_another_remains_pending():
     ]), "unsupported_part"),
 ])
 def test_api_derive_refuses_incompatible_history(source, message, code):
-    driver, requests = driver_for(answer(source), answer(source), allow_links=True, **options(source))
+    driver, requests = driver_for(answer_for(source), answer_for(source), allow_links=True, **options(source))
     with driver:
         turn(driver)
         turn(driver, p.Prompt(messages=[message, user("Continue.")]), at=2)
@@ -419,7 +462,7 @@ def test_api_derive_refuses_incompatible_history(source, message, code):
 
 
 def test_api_derive_refuses_instructions_after_omitted_assistant():
-    driver, requests = driver_for(chat_answer(text=None, finish="content_filter"), answer(CHAT))
+    driver, requests = driver_for(chat_answer(text=None, finish="content_filter"), answer_for(CHAT))
     with driver:
         # A Chat request can have no messages. Its empty assistant entry still precedes the later instruction.
         turn(driver, p.Prompt())
@@ -427,6 +470,17 @@ def test_api_derive_refuses_instructions_after_omitted_assistant():
         with pytest.raises(sdk.AuthorError, match="history_incompatible: system_position"):
             driver.restored(driver.capture(), config=config(**options(ANTHROPIC)))
         assert len(requests) == 2
+
+
+@pytest.mark.parametrize("settings", [None, AnthropicMessages(system_messages="inline")], ids=["omitted", "explicit"])
+def test_derive_to_refuse_rejects_retained_inline_instructions(settings):
+    driver, requests = driver_for(anthropic_answer(), **options(ANTHROPIC), anthropic_messages=settings)
+    with driver:
+        turn(driver, p.Prompt(messages=[user("Question"), user("Update", "system")]))
+        changed = replace(driver.component.config, anthropic_messages=AnthropicMessages(system_messages="refuse"))
+        with pytest.raises(sdk.AuthorError, match="history_incompatible: system_position"):
+            driver.restored(driver.capture(), config=changed)
+        assert len(requests) == 1
 
 
 def test_api_derive_refuses_paused_anthropic_turn():
@@ -444,7 +498,7 @@ def test_api_derive_refuses_paused_anthropic_turn():
 
 @pytest.mark.parametrize("active", [False, True])
 def test_api_derive_refuses_incompatible_environment_tool_name(active):
-    reply = calls_reply(ANTHROPIC, "call-1") if active else answer(ANTHROPIC)
+    reply = calls_reply(ANTHROPIC, "call-1") if active else answer_for(ANTHROPIC)
     driver, requests = driver_for(reply, tools=[attached()], **options(ANTHROPIC))
     with driver:
         turn(driver, p.Prompt(messages=[user("Continue.")], tools=[tool("t" * 100)]))
@@ -456,7 +510,7 @@ def test_api_derive_refuses_incompatible_environment_tool_name(active):
 @pytest.mark.parametrize("api", APIS)
 @pytest.mark.parametrize("active", [False, True])
 def test_derive_refuses_attached_tool_name_already_in_environment(api, active):
-    reply = calls_reply(api, "call-1") if active else answer(api)
+    reply = calls_reply(api, "call-1") if active else answer_for(api)
     driver, requests = driver_for(reply, tools=[attached()], **options(api))
     with driver:
         turn(driver, p.Prompt(messages=[user("Continue.")], tools=[tool("report")]))
@@ -471,7 +525,8 @@ def test_derive_still_checks_destination_config(destination):
     source = ANTHROPIC if destination == CHAT else CHAT
     driver, _ = driver_for(**options(source))
     with driver:
-        incompatible = {"seed": 1} if destination == ANTHROPIC else {"cache": Cache()}
+        incompatible = ({"anthropic_messages": {"version": "20261021"}} if destination == ANTHROPIC
+                        else {"reasoning": Reasoning(budget_tokens=1024)})
         with pytest.raises(sdk.AuthorError, match="config_check_failed"):
             driver.restored(driver.capture(), config=config(**options(destination), **incompatible))
 
@@ -500,269 +555,49 @@ def test_derive_refuses_pending_attached_tool_changes(api, tools):
 
 
 @pytest.mark.parametrize("api", APIS)
-@pytest.mark.parametrize("opt_in", [False, True])
-@pytest.mark.parametrize("stream", [False, True])
-def test_uncertain_timeout_and_cut_stream(api, opt_in, stream, waits):
-    error = (sdk.NetworkError("upstream_response_truncated", 502, resolved=False) if stream
-             else sdk.NetworkError("upstream_timeout", 504, resolved=False))
-    final = (fixture("own/anthropic/final.sse" if api == ANTHROPIC else "own/usage-only.sse")
-             if stream else answer(api))
-    retry = replace(Retry(waits=["1"]), **({"uncertain": True} if opt_in else {}))
-    driver, requests = driver_for(error, final, stream=stream, retry=retry, on_failure="skip", **options(api))
+def test_both_dialect_objects_send_same_request(api):
+    settings = {
+        ANTHROPIC: {"version": "2023-06-01", "beta": ["test-beta"], "cache": {"auto": True}},
+        CHAT: {"token_field": "max_tokens", "seed": 7},
+    }
+    common = {"api": api, "max_output_tokens": 1024}
+    selected, selected_requests = driver_for(answer_for(api), **common, **{api: settings[api]})
+    both, both_requests = driver_for(answer_for(api), **common, **settings)
+    with selected:
+        turn(selected)
+    with both:
+        turn(both)
+    assert len(both_requests) == len(selected_requests) == 1
+    assert both_requests[0] == selected_requests[0]
+
+
+@pytest.mark.parametrize(("api", "settings", "changed_selected"), [
+    pytest.param(ANTHROPIC, {"anthropic_messages": {}}, {"beta": ["test-beta"]}, id="messages-empty-object"),
+    pytest.param(ANTHROPIC, {"anthropic_messages": {
+        "version": "2026-10-21", "beta": [], "system_messages": "inline", "drop_mismatched_thinking": False,
+    }}, {"beta": ["test-beta"]}, id="messages-explicit-defaults"),
+    pytest.param(CHAT, {"chat_completions": {}}, {"seed": 7}, id="chat-empty-object"),
+    pytest.param(CHAT, {"chat_completions": {
+        "token_field": "max_completion_tokens", "stream_usage": True, "tool_images": "follow_up_user",
+    }}, {"seed": 7}, id="chat-explicit-defaults"),
+    pytest.param(ANTHROPIC, {"chat_completions": {"seed": 7}}, {"beta": ["test-beta"]}, id="messages-ignores-chat"),
+    pytest.param(CHAT, {"anthropic_messages": {"version": "ignored", "system_messages": "refuse"}}, {"seed": 7},
+                 id="chat-ignores-messages"),
+])
+def test_restore_equivalent_dialect_settings_with_pending_attached_call(api, settings, changed_selected):
+    driver, requests = driver_for(calls_reply(api, "pending"), tools=[attached()], **options(api))
     with driver:
         turn(driver)
-        attempts = next(item["attempts"] for item in driver.evidence if item["event"] == "provider_call")
-        assert attempts[0] == {"status": error.status, "fault": error.code, "resolved": False, "outcome": "uncertain"}
-        assert len(attempts) == len(requests) == 1 + opt_in
-        assert output(driver).finish == ("stop" if opt_in else "failed")
-        assert waits == ([1] if opt_in else [])
-        if opt_in:
-            assert requests[0].body == requests[1].body
-
-
-@pytest.mark.parametrize("api", APIS)
-@pytest.mark.parametrize("stream", [False, True])
-def test_fills_call_ids_within_and_across_replies_after_restore(api, stream):
-    first = calls_reply(api, "same", "same", None, "", "awere_1", stream=stream)
-    second = calls_reply(api, "same", None, stream=stream)
-    final = (fixture("own/anthropic/final.sse" if api == ANTHROPIC else "own/usage-only.sse")
-             if stream else answer(api))
-    driver, requests = driver_for(first, second, final, stream=stream, **options(api))
-    with driver:
-        begin_calls(driver)
-        initial = ["same", "awere_2", "awere_3", "awere_4", "awere_1"]
-        assert [part.id for part in output(driver).message.content] == initial
-        raw = driver.state.history.entries[-1].raw
-        calls = raw["tool_calls"] if api == CHAT else raw
-        assert [call.get("id") for call in calls] == ["same", "same", None, "", "awere_1"]
-        assert [event["call_id"] for event in driver.evidence if event["event"] == "call_id_filled"] == initial[1:4]
-        with driver.restored(driver.capture()) as restored:
-            follow_up(restored, *initial, at=2)
-            assert_pairing(request_at(requests), api, initial)
-            subsequent = ["awere_5", "awere_6"]
-            assert [part.id for part in output(restored).message.content] == subsequent
-            assert [event["call_id"] for event in restored.evidence if event["event"] == "call_id_filled"] == subsequent
-            follow_up(restored, *subsequent, at=3)
-            assert_pairing(request_at(requests), api, initial + subsequent)
-            replayed = restored.state.history.entries[1].raw
-            assert replayed == raw
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_call_id_counter_restores_independently_of_used_ids(api):
-    driver, requests = driver_for(calls_reply(api, None), calls_reply(api, None), **options(api))
-    with driver:
-        begin_calls(driver)
-        assert output(driver).message.content[0].id == "awere_1"
-        # Isolate the persistent counter from the independent used-ID safeguard.
-        driver.state.call_ids.clear()
-        with driver.restored(driver.capture()) as restored:
-            assert restored.state.call_id_count == 1
-            turn(restored, p.Prompt(messages=[user("Start over.")], reset=True), at=2)
-            assert output(restored).message.content[0].id == "awere_2"
-            assert len(requests) == 2
-
-
-def test_legacy_function_call_fills_id_and_replays_with_matching_result():
-    legacy = {"name": "lookup", "arguments": "{}"}
-    reply = chat_answer(text=None, finish="function_call", function_call=legacy)
-    driver, requests = driver_for(reply, answer(CHAT))
-    with driver:
-        begin_calls(driver)
-        assert output(driver).finish == "tool_calls"
-        call, = output(driver).message.content
-        assert (call.id, call.name, call.arguments) == ("awere_1", "lookup", {})
-        assert [event["call_id"] for event in driver.evidence if event["event"] == "call_id_filled"] == ["awere_1"]
-        follow_up(driver, call.id, at=2)
-        body = request_at(requests)
-        assert_pairing(body, CHAT, ["awere_1"])
-        assistant = body["messages"][1]
-        assert "function_call" not in assistant
-        assert assistant["tool_calls"] == [{"id": "awere_1", "type": "function", "function": legacy}]
-        assert driver.state.history.entries[1].raw["function_call"] == legacy
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_cannot_reuse_answered_history_call_id(api):
-    call_id = "previous-id"
-    driver, requests = driver_for(calls_reply(api, call_id), answer(api), answer(api), **options(api))
-    with driver:
-        begin_calls(driver)
-        follow_up(driver, call_id, at=2)
-        assert driver.state.unanswered == []
-        assert any(call_id in entry.call_ids() for entry in driver.state.history.entries)
-        with pytest.raises(sdk.Fail) as error:
-            turn(driver, p.Prompt(messages=few_shot(call_id)), at=3)
-        assert error.value.code == "call_id_reused"
-        assert len(requests) == 2
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_cannot_answer_and_reuse_outstanding_call_id(api):
-    call_id = "previous-id"
-    driver, requests = driver_for(calls_reply(api, call_id), answer(api), **options(api))
-    with driver:
-        begin_calls(driver)
-        # Exercise the outstanding ID independently of the retained history.
-        driver.state.history.entries.pop()
-        assert driver.state.unanswered == [call_id]
-        assert all(call_id not in entry.call_ids() for entry in driver.state.history.entries)
-        with driver.restored(driver.capture()) as restored:
-            result = result_message(call_id, content=[p.PartText(text="Found it.")])
-            with pytest.raises(sdk.Fail) as error:
-                turn(restored, p.Prompt(messages=[result, *few_shot(call_id)]), at=2)
-            assert error.value.code == "call_id_reused"
-        assert len(requests) == 1
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_can_resend_same_few_shot_exchange_with_reset(api):
-    driver, requests = driver_for(answer(api), answer(api), **options(api))
-    with driver:
-        prompt = p.Prompt(messages=few_shot("example-1"), reset=True)
-        for at in (1, 2):
-            turn(driver, prompt, at=at)
-            assert output(driver).finish == "stop"
-            assert_pairing(request_at(requests), api, ["example-1"])
-        assert len(requests) == 2
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_can_retry_rolled_back_few_shot_exchange(api):
-    failed = sdk.Fetched(400, (), b"{}")
-    driver, requests = driver_for(failed, calls_reply(api, None), on_failure="skip", **options(api))
-    with driver:
-        prompt = p.Prompt(messages=few_shot("awere_1"))
-        turn(driver, prompt)
-        assert output(driver).finish == "failed"
-        assert not any(list(entry.call_ids()) for entry in driver.state.history.entries)
-        assert "awere_1" in driver.state.call_ids
-        turn(driver, prompt, at=2)
-        assert_pairing(request_at(requests), api, ["awere_1"])
-        pending, = output(driver).message.content
-        assert pending.id == "awere_2"
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_cannot_reuse_call_id_across_its_own_exchanges(api):
-    driver, requests = driver_for(answer(api), **options(api))
-    with driver:
-        call = p.Message(role="assistant", content=[p.PartToolCall(id="repeat", name="lookup", arguments={})])
-        result = result_message("repeat", content=[p.PartText(text="Found it.")])
-        messages = [user("First."), call, result, user("Second."), call, result, user("Continue.")]
-        with pytest.raises(sdk.Fail) as error:
-            turn(driver, p.Prompt(messages=messages))
-        assert error.value.code == "call_id_reused"
-        assert requests == []
-
-
-def test_chat_unset_output_limit_uses_local_reserve():
-    driver, requests = driver_for(
-        chat_answer(text="word " * 830), chat_answer(), max_context_tokens=5120, output_reserve=4096,
-    )
-    with driver:
-        turn(driver)
-        turn(driver, p.Prompt(messages=[user("Continue.")]), at=2)
-        assert all("max_tokens" not in json.loads(r.body) and "max_completion_tokens" not in json.loads(r.body)
-                   for r in requests)
-        assert output(driver).meta["trimmed_turns"] == 1
-
-
-@pytest.mark.parametrize("output_limit", [None, 1024])
-@pytest.mark.parametrize("available", [0, 1023, 1024])
-def test_config_requires_minimum_input_context(output_limit, available):
-    reserve = 4096 if output_limit is None else output_limit
-    conf = config(max_context_tokens=reserve + available, max_output_tokens=output_limit, output_reserve=4096)
-    if available < 1024:
-        with pytest.raises(sdk.Invalid, match="context_too_small"):
-            Agent().check_config(conf)
-    else:
-        Agent().check_config(conf)
-
-
-@pytest.mark.parametrize("api", APIS)
-@pytest.mark.parametrize("available", [0, 1023, 1024])
-def test_prompt_output_limit_requires_minimum_input_context(api, available):
-    driver, requests = driver_for(answer(api), **options(api))
-    with driver:
-        limit = driver.component.config.max_context_tokens - available
-        prompt = p.Prompt(messages=[user("Question.")], max_output_tokens=limit)
-        if available < 1024:
-            with pytest.raises(sdk.Fail) as error:
-                turn(driver, prompt)
-            assert error.value.code == "context_too_small"
-            assert requests == []
-        else:
-            turn(driver, prompt)
-            assert request_at(requests)["max_tokens" if api == ANTHROPIC else "max_completion_tokens"] == limit
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_prompt_output_limit_is_checked_at_enqueue(api):
-    driver, requests = driver_for(answer(api), **options(api))
-    with driver:
-        limit = driver.component.config.max_context_tokens - 1023
-        driver.inject(Agent.prompt, p.Prompt(messages=[user("Question.")], max_output_tokens=limit), at=1)
-        with pytest.raises(sdk.Fail) as error:
-            driver.step()
-        assert error.value.code == "context_too_small"
-        assert requests == []
-
-
-def test_derive_refuses_queued_prompt_with_insufficient_input_context():
-    driver, requests = driver_for(chat_answer())
-    with driver:
-        driver.inject(Agent.prompt, p.Prompt(messages=[user("Another question.")], max_output_tokens=512), at=1)
-        driver.inject(Agent.prompt, p.Prompt(messages=[user("Question.")], max_output_tokens=3072), at=1)
-        driver.step()
-        assert [prompt.max_output_tokens for prompt in driver.state.queue] == [512, 3072]
-        target = replace(driver.component.config, max_context_tokens=4095)
-        with pytest.raises(sdk.AuthorError, match="context_too_small"):
-            driver.restored(driver.capture(), config=target)
-        assert requests == []
-
-
-def test_derive_refuses_active_prompt_with_insufficient_input_context():
-    driver, requests = driver_for(calls_reply(CHAT, "pending"), chat_answer(), tools=[attached()])
-    with driver:
-        turn(driver, p.Prompt(messages=[user("Question.")], max_output_tokens=3072))
-        target = replace(driver.component.config, max_context_tokens=4095)
-        with pytest.raises(sdk.AuthorError, match="context_too_small"):
-            driver.restored(driver.capture(), config=target)
-        assert len(requests) == 1
-
-
-@pytest.mark.parametrize("reserve", ["max_output_tokens", "output_reserve"])
-def test_derive_refuses_when_configured_reserve_leaves_insufficient_input_context(reserve):
-    driver, requests = driver_for(chat_answer())
-    with driver:
+        pending, = driver.state.active.pending
+        # Capture a call whose saved dispatch target would fail the changed-config check.
+        pending.instance = "previous-tool"
         snapshot = driver.capture()
-        exact = replace(driver.component.config, **{reserve: 3072})
-        with driver.restored(snapshot, config=exact):
-            pass
-        too_large = replace(exact, **{reserve: 3073})
-        with pytest.raises(sdk.AuthorError, match="context_too_small"):
-            driver.restored(snapshot, config=too_large)
-        assert requests == []
-
-
-def test_anthropic_requires_output_limit_at_config_check():
-    with pytest.raises(sdk.Invalid, match="max_output_tokens"):
-        Agent().check_config(config(api=ANTHROPIC))
-
-
-@pytest.mark.parametrize("api", APIS)
-def test_preset_timeout_and_request_capacity(api):
-    paths = sorted((FIXTURES.parents[1] / "presets").glob("*.json"))
-    presets = [json.loads(path.read_text()) for path in paths]
-    matching = [preset for preset in presets if preset["config"]["api"] == api]
-    assert matching
-    for preset in matching:
-        conf = config(**(preset["config"] | {"retry": None, "max_context_tokens": 16384, "output_reserve": 4096}))
-        Agent().check_config(conf)
-        retry_waits, cap = schedule(Retry())
-        for route in preset["route"].values():
-            timeout = Fraction(route["timeout"])
-            assert timeout == 600
-            assert timeout * (1 + len(retry_waits)) + sum(max(wait, cap) for wait in retry_waits) == 3480
-            assert route["limits"]["requests"] >= (100 + 1) * (1 + conf.max_tool_rounds) * (1 + len(retry_waits))
+        previous = driver.component.config.to_json()
+        changed = Config.from_json(previous | settings)
+        with driver.restored(snapshot, config=changed) as restored:
+            assert restored.state.active.pending == [pending]
+            assert restored.state.history.thinking_floor == driver.state.history.thinking_floor
+            assert restored.state.derive_evidence == driver.state.derive_evidence
+        with pytest.raises(sdk.AuthorError, match="tool_pending"):
+            driver.restored(snapshot, config=Config.from_json(previous | {api: changed_selected}))
+        assert len(requests) == 1

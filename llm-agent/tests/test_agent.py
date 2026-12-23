@@ -12,12 +12,16 @@ from awere_ai_llm_agent.agent import AUTH, PROVIDER_KEY, PROVIDER_TOKEN, Agent
 from awere_ai_llm_agent.external import awere_ai_messages_prompt_v1_0 as p
 from awere_ai_llm_agent.external import awere_ai_messages_tool_result_v1_0 as t
 from awere_ai_llm_agent.history import estimate
-from awere_ai_llm_agent.schemas import AttachedTool, Cache, Config, Reasoning, Retry
+from awere_ai_llm_agent.schemas import AnthropicMessages, AttachedTool, ChatCompletions, Config, Reasoning, Retry
+from awere_ai_llm_agent.wire import REGISTRY
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
 def config(**options):
+    for dialect, schema in (("anthropic_messages", AnthropicMessages), ("chat_completions", ChatCompletions)):
+        if isinstance(options.get(dialect), dict):
+            options[dialect] = schema.from_json(options[dialect])
     return replace(Config(api="chat_completions", model="example-model", max_context_tokens=4096, output_reserve=1024,
                           retry=Retry(waits=[])), **options)
 
@@ -429,7 +433,7 @@ def test_stream_retry(reply, fault, waits):
 
 def test_sse_multiline_and_line_endings():
     body = b': ping\r\ndata: {"choices":\r\ndata: [{"delta":{"content":"Yes"},"finish_reason":"stop"}]}\r\n\r\ndata: [DONE]\r\n\r\n'
-    driver, _ = driver_for(sdk.Fetched(200, (), body), stream=True, stream_usage=False)
+    driver, _ = driver_for(sdk.Fetched(200, (), body), stream=True, chat_completions={"stream_usage": False})
     with driver:
         turn(driver)
         assert output(driver).message.content[0].text == "Yes"
@@ -573,13 +577,8 @@ def test_expect_model(model, expectation):
     ({"extra_body": {"model": "other"}}, "/extra_body"),
     ({"extra_body": {"n": 2}}, "/extra_body"),
     ({"extra_body": {"parallel_tool_calls": True}}, "/extra_body"),
-    ({"api": "anthropic_messages", "token_field": "max_tokens"}, "/token_field"),
-    ({"api": "anthropic_messages", "seed": 1}, "/seed"),
-    ({"api": "anthropic_messages", "stream_usage": False}, "/stream_usage"),
     ({"api": "anthropic_messages", "max_output_tokens": 1024,
       "response_format": p.ResponseFormat(kind="json_object")}, "/response_format"),
-    ({"cache": Cache()}, "/cache"), ({"anthropic_beta": []}, "/anthropic_beta"),
-    ({"anthropic_version": "test-version"}, "/anthropic_version"),
     ({"tools": [attached(), attached()]}, "/tools/1/tool/name"),
     ({"tools": [attached("dot.name")]}, "/tools/0/tool/name"),
     ({"reasoning": Reasoning(budget_tokens=9)}, "/reasoning/budget_tokens"),
@@ -591,6 +590,64 @@ def test_bad_configuration(changes, pointer):
     with pytest.raises(sdk.Invalid) as error:
         Agent().check_config(config(**changes))
     assert error.value.pointer == pointer
+
+
+@pytest.mark.parametrize("api", ["chat_completions", "anthropic_messages"])
+def test_empty_dialect_object_uses_defaults(api):
+    omitted = config(api=api, max_output_tokens=1024, stream=True)
+    empty = Config.from_json(omitted.to_json() | {api: {}})
+    codec = REGISTRY[api]
+    assert codec.headers(empty) == codec.headers(omitted)
+    assert codec.request([], p.Prompt(), empty) == codec.request([], p.Prompt(), omitted)
+
+
+def test_default_dialect_settings():
+    chat = config(max_output_tokens=1024, stream=True)
+    messages = config(api="anthropic_messages", max_output_tokens=1024, stream=True)
+    assert chat.chat_settings.token_field == "max_completion_tokens"
+    assert chat.chat_settings.seed is None
+    assert chat.chat_settings.stream_usage is True
+    assert chat.chat_settings.tool_images == "follow_up_user"
+    assert chat.endpoint_path == "/v1/chat/completions"
+    body, _ = REGISTRY[chat.api].request([], p.Prompt(), chat)
+    assert body == {"model": chat.model, "messages": [], "stream": True,
+                    "max_completion_tokens": 1024, "stream_options": {"include_usage": True}}
+    assert messages.anthropic_settings.version == "2026-10-21"
+    assert messages.anthropic_settings.beta == []
+    assert messages.anthropic_settings.system_messages == "inline"
+    assert messages.anthropic_settings.drop_mismatched_thinking is False
+    assert messages.anthropic_settings.cache is None
+    assert messages.endpoint_path == "/v1/messages"
+    assert REGISTRY[messages.api].headers(messages) == {
+        "content-type": "application/json", "anthropic-version": "2026-10-21",
+    }
+
+
+@pytest.mark.parametrize(("api", "settings", "suffix", "message"), [
+    ("anthropic_messages", {"beta": ["test-beta", 1]}, "/beta/1", "expected a string, got an integer"),
+    ("anthropic_messages", {"system_messages": "elsewhere"}, "/system_messages",
+     "'elsewhere' is not one of inline, refuse"),
+    ("anthropic_messages", {"drop_mismatched_thinking": "false"}, "/drop_mismatched_thinking",
+     "expected a boolean, got a string"),
+    ("anthropic_messages", {"cache": {"ttl": "30m"}}, "/cache/ttl", "'30m' is not one of 1h, 5m"),
+    ("anthropic_messages", {"cache": {"bogus": True}}, "/cache/bogus", "unknown field"),
+    ("anthropic_messages", {"bogus": 1}, "/bogus", "unknown field"),
+    ("chat_completions", {"bogus": 1}, "/bogus", "unknown field"),
+    ("chat_completions", {"token_field": "other"}, "/token_field",
+     "'other' is not one of max_completion_tokens, max_tokens"),
+    ("chat_completions", {"seed": "1"}, "/seed", "expected an integer, got a string"),
+    ("chat_completions", {"stream_usage": 1}, "/stream_usage", "expected a boolean, got an integer"),
+    ("chat_completions", {"tool_images": "other"}, "/tool_images", "'other' is not one of follow_up_user, refuse"),
+    ("chat_completions", [], "", "expected an object, got a list"),
+])
+def test_dialect_config_invalid_setting_path(api, settings, suffix, message):
+    value = config(api=api, max_output_tokens=1024).to_json() | {api: settings}
+    with pytest.raises(sdk.SchemaError) as error:
+        Config.from_json(value)
+    assert error.value.pointer == f"/{api}{suffix}"
+    assert str(error.value) == (
+        f"the value does not conform to awere-ai.llm-agent.config 1.0 at /{api}{suffix}: {message}"
+    )
 
 
 @pytest.mark.parametrize(("part", "role", "code"), [
@@ -682,7 +739,7 @@ def test_tool_images_and_structured_loss():
         assert driver.evidence[-1]["wire_losses"] == [
             "tool_image_follow_up", "tool_structured_as_text", "tool_error_as_text",
         ]
-    driver, _ = driver_for(tool_images="refuse")
+    driver, _ = driver_for(chat_completions={"tool_images": "refuse"})
     with driver:
         with pytest.raises(sdk.Fail) as error:
             turn(driver, p.Prompt(messages=[call, message]))
@@ -837,7 +894,7 @@ def test_generation_settings_and_named_tool_choice():
         name="lookup", description="Look up a value", input_schema={"type": "object"}, strict=True,
     )
     driver, requests = driver_for(
-        answer(), token_field="max_tokens", temperature=0.25, top_p=0.9, seed=3,
+        answer(), chat_completions={"token_field": "max_tokens", "seed": 3}, temperature=0.25, top_p=0.9,
         stop=["end"], reasoning=Reasoning(effort="medium"), extra_body={"service_tier": "auto"},
     )
     with driver:

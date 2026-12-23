@@ -71,9 +71,9 @@ The agent checks role and content rules.
 The neutral format keeps part order, including text interleaved with tool calls and thinking. Two roles mark instructions.
 
 - **`system`** may appear anywhere in the conversation.
-- **`developer`** keeps its role in Chat Completions. Anthropic Messages treats it as `system` (§3.5).
+- **`developer`** keeps its role in Chat Completions. Anthropic Messages treats it as [`system`](#anthropic-wire-conversion).
 
-The caller supplies and answers environment tools. The agent dispatches attached tools to AWERE components and collects their results (§3.10).
+The caller supplies and answers environment tools. The agent dispatches attached tools to AWERE components and collects their results ([§3.10](#310-attached-tools)).
 
 ```python
 class ToolDefinition:                # = MCP Tool
@@ -160,114 +160,66 @@ The agent sends an inline image in the provider's wire format.
 - Anthropic Messages uses `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR…"}}`.
 
 ## 3. The LLM agent: `awere-ai.llm-agent.agent`
+
 ### 3.1 Ports and claims
 
-- The agent receives `prompt: Prompt` and emits `completion: Completion`.
-- For attached tools, it emits `tool_call: ToolCall` with `to=<instance>` and receives `tool_result: ToolResult`.
-- The agent declares `deterministic = True`. Mediator replies are recorded inputs. Completions and state contain no wall-clock values, including retry wait times.
+See the [port and schema table](../llm-agent/README.md#ports). The agent declares `deterministic = True`. Mediator replies are recorded inputs. Completions and state contain no wall-clock values, including retry wait times.
 
 ### 3.2 Network and credentials
 
-A network need names the binding the agent uses to reach a provider. The agent declares three optional needs. It starts only when the run spec binds exactly one.
+A network need names the binding the agent uses to reach a provider. Before making a provider request, the agent checks that the run spec binds exactly one of its three [optional needs](../llm-agent/README.md#network-needs-and-presets).
 
-| Need | Placement | For |
-|---|---|---|
-| `provider` | `authorization: Bearer <key>` | OpenAI-style services and Anthropic |
-| `provider_key` | `x-api-key: <key>` | Anthropic |
-| `provider_open` | none | Keyless local servers |
-
-- The wire format (`api`) and the placement are chosen independently.
+- The wire format (`api`) and credential placement are chosen independently.
 - AWERE 0.9.1 allows one credential placement per need. The agent provides a separate need for each placement and one for keyless access.
 - The mediator forwards only application headers listed in the route's `request_headers`. It drops others without an error. Every preset therefore lists every header the agent sends for its wire format and credential placement, and the tests check that.
 
 ### 3.3 Config (`awere-ai.llm-agent.config` 1.0)
 
-**Wire format and model**
+The common config fields are listed below. See the [agent README for their defaults and dialect settings](../llm-agent/README.md#configuration).
 
-| Field | Default | Meaning |
-|---|---|---|
-| `api` | required | `chat_completions` or `anthropic_messages` |
-| `model` | required | Sent as is |
-| `path` | per api | `/v1/chat/completions` or `/v1/messages` |
-| `scheme` | `https` | `http` is allowed only with the keyless need `provider_open` |
-| `port` | none | Port on the bound host |
-| `anthropic_version` / `anthropic_beta` | `"2026-10-21"` / `[]` | Anthropic version date and beta features. |
-| `anthropic_system_messages` | `"inline"` | Select `"refuse"` to reject later instructions locally. |
-| `anthropic_drop_mismatched_thinking` | `false` | Opt into Anthropic's prefix-mismatch beta while sending thinking. |
-| `expect_model` | none | The reply's `model` must be one of these names. A mismatch fails. The agent records a reply with no model as unverified. |
+| Common field | Used for |
+|---|---|
+| `api` | Selecting the dialect below |
+| `model` | The request's model and the identity recorded with [raw history](#36-verbatim-history) |
+| `max_context_tokens` | [Input target](#34-one-prompt) |
+| `path` | Path on the [bound route](#32-network-and-credentials) |
+| `scheme` | Scheme on the bound route |
+| `port` | Port on the bound route |
+| `expect_model` | The model check recorded in [provider-call evidence](#34-one-prompt) |
+| `system` | The opening instruction prefix |
+| `max_output_tokens` | Output cap in the request and [input target](#34-one-prompt) |
+| `output_reserve` | Fallback for the [input target](#34-one-prompt) |
+| `trim_to` | [History trimming](#34-one-prompt) |
+| `temperature` | Sampling, subject to the selected dialect's rules |
+| `top_p` | Sampling, subject to the selected dialect's rules |
+| `stop` | Stop sequences |
+| `reasoning` | Effort or budget, subject to the selected dialect's rules |
+| `response_format` | [Structured reply validation](#34-one-prompt) |
+| `stream` | [Streaming](#311-streaming) |
+| `extra_body` | Additional wire fields, subject to the selected dialect's rules |
+| `max_images_resent` | [Image replacement](#37-images-in-the-history) |
+| `image_token_estimate` | [Input and missing-usage estimates](#34-one-prompt) |
+| `tools` | [Attached-tool dispatch](#310-attached-tools) |
+| `max_tool_rounds` | [Round limit](#310-attached-tools) |
+| `tool_timeout` | [Attached-call deadline](#310-attached-tools) |
+| `allow_links` | [Link validation](#38-links) |
+| `retry` | [Retry schedule and eligibility](#39-faults-and-retries) |
+| `token_budget` | [Run-wide budget](#34-one-prompt) |
+| `on_failure` | [Behaviour after failed attempts](#39-faults-and-retries) |
 
-The agent applies the rules of the configured `anthropic_version` locally, whatever the server accepts. Check the `anthropic-version` values your Messages-compatible server accepts. Pin `anthropic_version` to `"2023-06-01"` when the server or your sampling settings require it. [OpenRouter Messages support](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) [vLLM Messages support](https://docs.vllm.ai/en/stable/serving/online_serving/)
-
-**Generation**
-
-| Field | Default | Meaning |
-|---|---|---|
-| `system` | none | A system message that opens every conversation |
-| `max_output_tokens` | unset | Required in the Anthropic config. Chat Completions omits the token field when the Prompt and config both leave it unset. |
-| `output_reserve` | 4096 | Local trimming reserve when both output limits are unset. |
-| `token_field` | `max_completion_tokens` | Chat Completions only: `max_completion_tokens` or `max_tokens` |
-| `temperature`, `top_p` | none | Anthropic versions dated `2026-10-21` or later refuse both with `unsupported_for_version`. |
-| `seed` | none | Chat Completions only |
-| `stop` | none | |
-| `reasoning` | none | `{effort?: string, budget_tokens?: integer}`. Effort matches `[a-z]+` and is sent as supplied. Chat Completions values include `none`, `minimal`, `low`, `medium`, `high` and `xhigh`. Anthropic values include `low`, `medium`, `high`, `xhigh` and `max`. Anthropic also accepts a token budget instead of effort. |
-| `cache` | none | Anthropic only: `{system, tools, auto: bool, ttl: "5m"\|"1h"}` |
-| `response_format` | none | Default when a Prompt sets none |
-| `stream` / `stream_usage` | false / true | With Chat Completions streaming, the agent sends `stream_options.include_usage: true` unless `stream_usage` is false. |
-| `extra_body` | `{}` | Provider fields passed through unchecked. Keys the agent sets for the chosen api are refused (§3.5) |
-
-**Context and tools**
-
-| Field | Default | Meaning |
-|---|---|---|
-| `max_context_tokens` | required | Total context before the output reserve. |
-| `trim_to` | `"0.7"` | Decimal string in [0.1, 1). The fraction of the input target to aim for once the estimate exceeds that target. |
-| `max_images_resent` | 4 | Image count that triggers permanent replacement of older images (§3.7). |
-| `image_token_estimate` | 1000 | Image cost in the trimming and missing-usage estimates |
-| `tools` | `[]` | Attached tools: `[{tool: ToolDefinition, instance: Name}]` |
-| `max_tool_rounds` | 8 | |
-| `tool_timeout` | `"60"` | Logical seconds per attached call |
-| `tool_images` | `follow_up_user` | Chat Completions only: how images in tool results travel, `follow_up_user` or `refuse` |
-| `allow_links` | false | Allow `link` parts (§3.8) |
-
-**Faults and limits**
-
-| Field | Default | Meaning |
-|---|---|---|
-| `retry` | `{waits: ["2","10","30","90"], retry_after_cap: "120", uncertain: false}` | §3.9 |
-| `token_budget` | none | Total tokens (input + output) for the whole run. Counted from the reported usage, or from the trimming estimate when a reply reports none, which is noted in the evidence. A `reset` doesn't clear it. A derive with `set_config` can raise it. The reply that uses it up keeps its own finish and `parsed` unless it has attached calls or pauses an Anthropic turn. Pending attached calls get budget errors, and a paused turn ends with `budget`. Subsequent Prompts are refused before history trimming or any provider request, with `finish = budget` and rollback as in §3.9. |
-| `on_failure` | `fail` | `fail` or `skip` |
-
-Chat Completions refuses `cache`, `anthropic_version` and `anthropic_beta`. It ignores the Anthropic system-message and mismatch policies. Anthropic requires `max_output_tokens` and refuses `seed`, `token_field`, `stream_usage`, `tool_images` and a `json_object` response format. Version comparisons use calendar dates. Versions dated `2026-10-21` or later also refuse `extra_body.top_k` with `unsupported_for_version`. Earlier versions keep the sampling settings. [Anthropic API versions](https://platform.claude.com/docs/en/api/versioning)
-
-For Messages versions from `2026-10-21` onward, the agent checks the assembled request after replay and role merges. A top-level assistant document gives `document_in_assistant`. User text with citations gives `citations_in_user`, including text inside a user search result. Both errors occur before the provider call. Assistant text can carry replayed citations, and a document can appear inside an assistant tool result. [Anthropic version migration](https://platform.claude.com/docs/en/api/migration-2026-10-21)
-
-The context must leave at least 1024 tokens for input after reserving the configured `max_output_tokens` or, when unset, `output_reserve`. A smaller remainder gives `context_too_small`. The same minimum applies when a Prompt overrides the reserve with its own `max_output_tokens`.
-
-An AWERE derive starts a new run from a checkpoint and can apply a `set_config` change. For the agent, it can set the fields below. The resulting config must pass `check_config` for its API.
-
-- `api`, `model`, `path`, `scheme`, `port`
-- `anthropic_version`, `anthropic_beta`, `anthropic_system_messages`, `anthropic_drop_mismatched_thinking`, `cache`
-- `max_output_tokens`, `max_context_tokens`, `output_reserve`, `trim_to`, `token_field`, `seed`, `stop`, `reasoning`, `response_format`, `stream`, `stream_usage`, `temperature`, `top_p`, `extra_body`
-- `max_tool_rounds`, `tool_timeout`, `tool_images`, `max_images_resent`, `image_token_estimate`, `allow_links`
-- `retry`, `token_budget`, `on_failure`, `expect_model`, `system`
-- `tools`. Removing a tool or moving it to another instance while a call to it is pending is refused with `tool_pending`. Attaching a tool with a name already used by an environment tool is refused with `tool_name_conflict`.
-
-The thinking floor is the number of earlier assistant entries whose Anthropic thinking blocks are omitted on replay (§3.6). A changed `system` takes effect on the next Prompt that resets the conversation. Until then, the agent uses the existing instruction prefix and keeps the thinking floor. Changing from Anthropic `"inline"` to `"refuse"` with retained inline instructions fails at restore with `history_incompatible: system_position`.
-
-A derive that changes the context limit or output reserve rechecks the input target of the active Prompt and every queued Prompt at restore. A target below 1024 refuses the restore with `context_too_small`. An API switch reports the same code within `history_incompatible`.
+See [Anthropic Messages](#312-anthropic-messages) or [Chat Completions](#313-chat-completions) for its object and wire rules. See the [checkpoint guide](../llm-agent/README.md#continue-from-a-checkpoint-with-another-model) for config changes at restore.
 
 ### 3.4 One Prompt
 
-1. If `reset` is set, drop the history.
+1. Apply any conversation reset and update the environment tools as described in the [tool loop](../llm-agent/README.md#behaviour).
 2. Check the role rules and pair tool calls with results before appending `messages` or requesting a provider reply. Results for pending environment calls from the previous Completion must precede all other messages (`tool_results_first`). A Prompt can also include complete exchanges, such as few-shot examples, by including each assistant tool call before its result in the same Prompt. Its call IDs must be unique within the Prompt and the current history after applying `reset` (`call_id_reused`). Generated IDs avoid all IDs used during the run. Only tool messages may intervene between that assistant message and the result (`tool_result_order`). Each call must receive exactly one result (`missing_tool_result` for missing or duplicate results). A result that matches neither source is refused with `tool_result_not_pending`.
-3. If the run's token budget is exhausted, emit a budget Completion and roll back (§3.9). Otherwise estimate the input against `max_context_tokens` minus the Prompt's output limit, the configured output limit, or `output_reserve`, in that order. A target below 1024 fails with `context_too_small` before requesting a provider reply. On both APIs, when the estimate exceeds the target, trim to at most `trim_to` times that target, or until no eligible exchange remains.
-   - drop the oldest whole exchanges, keeping an assistant's calls with their results. Preserve every message from the current Prompt.
-   - keep the contiguous system and developer messages at the start of the conversation, including after a reset. History stores their count. Anthropic inline instructions stay with the preceding user turn, including folded instructions. Chat Completions instructions immediately before a user turn stay with that turn and keep their original role.
-   - use the last reported input tokens as a baseline when available. Adjust for removed history and estimate new content. Estimate text, serialized JSON, and tool arguments at four characters per token. Estimate files and audio at four base64 characters per token and each inline or linked image at `image_token_estimate`. Count structured tool results sent as fallback text. For verbatim Chat Completions content arrays, count all parts other than text and refusals at four serialized JSON characters per token. The estimate counts replayed reasoning, including both `reasoning` and `reasoning_details` on Chat Completions. This can trim history before the provider's context limit requires it.
-4. Apply the image limit (§3.7).
-5. Build the request with the wire module. Send it, with faults handled as in §3.9.
-6. Parse the reply into a neutral assistant Message and keep the provider's verbatim message beside it (§3.6).
-7. Run the attached calls, if any (§3.10), and repeat from step 5 for the next round.
+3. If the budget allows a request, estimate the input against `max_context_tokens` minus the Prompt's output limit, the configured output limit, or `output_reserve`, in that order. Both config validation and Prompt processing require an input target of at least 1024 tokens. A smaller target gives `context_too_small` before any provider reply is requested. Once the estimate exceeds the target, trim to at most `trim_to` times the target, or until no eligible exchange remains.
+   - Drop the oldest whole exchanges first and keep the count of contiguous system and developer messages at the start of the conversation, including after a reset. See the [protected history](../llm-agent/README.md#behaviour) and the wire rules for instruction placement.
+   - Use the last reported input tokens as a baseline when available. Adjust for removed history and estimate new content. Estimate text, serialized JSON, and tool arguments at four characters per token. Estimate files and audio at four base64 characters per token and inline or linked images at `image_token_estimate` each. Count structured tool results sent as fallback text.
+4. Apply the [image limit](#37-images-in-the-history).
+5. Build and send the request, applying the [fault policy](#39-faults-and-retries).
+6. Parse the reply into a neutral assistant Message and save the [raw reply](#36-verbatim-history).
+7. Run the [attached calls](#310-attached-tools), if any, and repeat from step 5 for the next round.
 8. Emit the Completion and record the provider calls.
    - reported `usage` is summed over all rounds. For the run budget, a reply without usage counts the estimated request input plus estimated reply parts, with `usage_estimated` in the evidence. Malformed usage is treated as missing and also records `invalid_usage`.
    - `meta` includes `trimmed_turns`, `trimmed_images` and the last unknown `provider_finish`, when present.
@@ -281,11 +233,13 @@ A derive that changes the context limit or output reserve rechecks the input tar
 - a missing or non-string finish reason.
 - malformed tool-call structure.
 
-A name the schema allows but the wire format's sending rule doesn't (for example `functions.lookup`) is accepted on receipt and passed on like any other call.
+The agent accepts any received name allowed by `ToolName`. It passes on names such as `functions.lookup` like any other call, even when the wire format would refuse the name in a tool definition.
 
 **Forced tool choice.** A `required` or named `tool_choice` applies to the first request of a Prompt. Later attached-tool rounds use `auto`.
 
-When the Prompt sets a `response_format`, `parsed` is the reply's JSON, provided it validates against the schema. Validation uses a small checker that supports `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems` and `maxItems`. A schema with other keywords is refused. A reply that does not validate gives `finish = invalid_output`, with the text kept and no `parsed`. A `length` finish stays `length`, with no `parsed`.
+With an effective `response_format`, a reply with finish `stop` gets `parsed` if its JSON parses and validates against the requested format. Validation uses a small checker that supports `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems` and `maxItems`. A schema with other keywords is refused. A `stop` reply that fails parsing or validation gives `finish = invalid_output`, with the text kept and no `parsed`. A `length` finish stays `length`, with no `parsed`.
+
+**Run-wide budget.** Raising `token_budget` in a derive raises the limit on the carried count. A reply that reaches the limit keeps its finish and any `parsed` output when it needs neither an attached round nor a dialect continuation ([Anthropic](#anthropic-streaming-and-finishes)). Pending attached calls get budget errors. Subsequent Prompts complete with `finish: "budget"` before trimming or making a request and use the [budget rollback](#39-faults-and-retries).
 
 ### 3.5 Wire formats
 
@@ -295,141 +249,47 @@ Each wire module provides the same interface.
 - `parse(body) → (Message, finish, usage, model, raw)`.
 - `parse_stream(bytes) → the same`.
 
-The agent's logic knows only the neutral types.
+The agent's logic uses neutral types. See the [Messages conversion](#anthropic-wire-conversion) and [Chat Completions conversion](#chat-completions-wire-conversion).
 
-For both APIs, a Prompt rejects user, system or developer messages with no parts or only blank text, and tool messages with no parts. These checks report `empty_message`.
+A Prompt rejects user, system or developer messages with no parts or only blank text, and tool messages with no parts. These checks report `empty_message`, including on Chat Completions providers that accept them.
 
-Tool definitions with no `input_schema.type` get `"type": "object"` on the wire. Chat Completions sends type lists containing `"object"` unchanged. Anthropic Messages narrows those lists to `"type": "object"` and records `tool_schema_narrowed` in the provider call's `wire_losses` evidence. Other explicit types give `invalid_tool_schema` when checking attached tools in the config or environment tools in a Prompt.
+Attached and environment tool definitions with no `input_schema.type` get `"type": "object"` on the wire. The agent also accepts an explicit `"object"` or a list containing it. Any other explicit type gives `invalid_tool_schema` when checking attached tools in the config or environment tools in a Prompt. Tool definitions carry `strict` when supplied, including `false`.
 
-**Chat Completions coverage.** The conversions preserve meaning without requiring identical bytes.
-
-- roles `system`, `developer`, `user`, `assistant` and `tool`. Message names are supported for roles other than `tool`.
-- content parts `text`, `image_url` (data URL and https URL), `input_audio`, and `file` with `file_data` and `filename`.
-- the assistant's `content`, `refusal` and function `tool_calls`.
-- tool messages with text content.
-- function `tools` (`name`, `description`, `parameters`, `strict`).
-- `tool_choice` (`none`, `auto`, `required`, a named function) and `parallel_tool_calls`.
-- `response_format`.
-- `max_completion_tokens` or `max_tokens`, `temperature`, `top_p`, `seed`, `stop`.
-- `stream` and `stream_options.include_usage`.
-- `finish_reason`.
-- `usage`, including cache reads, cache writes and reasoning tokens.
-- vendor reasoning fields, carried verbatim in `raw` (§3.6).
-
-**Chat Completions fields outside the neutral format.** Request fields in this list can pass through `extra_body`, subject to the reserved keys below.
-
-- `n` > 1.
-- `logprobs` and `top_logprobs`.
-- `logit_bias`, presence and frequency penalties.
-- audio output (`modalities`, `audio`).
-- custom (free-form) tools.
-- predicted output (`prediction`).
-- the `allowed_tools` tool choice.
-- `file_id`.
-- web search options.
-- `store`, `metadata`, `service_tier`, `user`.
-- the deprecated `functions` and `function_call`.
-
-**Limits of conversion to Chat Completions.**
-
-- the order of text relative to tool calls in one reply.
-- images in tool results (`tool_images`: sent in a following user message, or refused).
-- `is_error` (a leading `[error]` line).
-- `structured` without text (sent as JSON text).
-- tool message names (omitted and noted as `tool_message_name` in the evidence).
-- opaque reasoning from another model or API (dropped and counted in the evidence).
-
-A message containing only text or JSON parts goes out as a newline-joined string in every role. DeepSeek and some other providers require strings outside user messages. Neutral conversion uses content arrays for user messages that carry media. It also joins tool result text and multiple refusals with newlines. Empty or blank function arguments decode to `{}`. The agent keeps the original string in `raw`. User messages can carry media and image links. Tool images follow the rule above. Inline media in system, developer, or assistant messages and file links fail with `unsupported_part`.
-
-**Anthropic Messages conversion.**
-
-- Leading system and developer messages become top-level `system` text blocks. With the default `anthropic_system_messages: "inline"`, the agent places a Prompt's later instructions together after its last user or tool-result message, in their original order. They go on the wire as one `system` turn with text blocks, directly before an assistant turn or at the end of `messages`. The placement keeps instructions outside the tool-use/result pair. Evidence records the number of repositioned messages as `system_moved` and each developer conversion under `developer_as_system`. A Prompt with later instructions and no user or tool-result turn fails with `system_position`, as does any later instruction in `"refuse"` mode. With `"inline"`, the provider determines model support. [Mid-conversation system messages](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#availability)
-- The agent omits empty assistant history with `empty_assistant_omitted`. If a user turn would follow inline instructions or omitting an assistant removes the boundary, the agent folds the instructions into the preceding user turn as `[system] …` text blocks. A lost boundary at the tail folds when the Prompt completes, including when a paused assistant is removed. The fold persists in history. Replaying a folded instruction records `inline_instructions_as_user_text`. A Prompt ending with an assistant message, or leaving the resulting request ending with one, fails with `assistant_last`. A provider's paused turn can continue with an assistant message at the end.
-- `image` becomes a base64 source.
-- `file` becomes a `document` for PDF or UTF-8 plain text. A Prompt with an unsupported file media type fails with `unsupported_part` before trimming.
-- The agent refuses `audio`.
-- `link` becomes an image or PDF document `url` source. Assistant messages in a Prompt reject images, files, audio, and media links with `unsupported_part`.
-- `tool_call` and `tool_result` become `tool_use` and `tool_result` blocks, including images and `is_error` in tool results. The tool-definition name pattern applies to declared tools and named choices. Replayed `tool_use` blocks keep their received names.
-- Tool definitions carry `strict` when supplied, including `false`. [Strict tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use)
-- `reasoning` preserves signed `thinking` and `redacted_thinking` in the matching raw replay. The API has no plain reasoning field for neutral replay.
-- `refusal` maps to the `refusal` stop reason.
-- The agent drops `name` and records the omission in the evidence.
-- `ToolChoice.required` becomes `any`, and `parallel_tool_calls = false` becomes `disable_parallel_tool_use`. A required or named choice gives `tool_choice_with_thinking` when `reasoning.budget_tokens` selects manual extended thinking. This also applies to an attempted override in `extra_body`. With adaptive thinking or with reasoning unset, the agent sends a forced Prompt choice and handles any model-specific 400 as in §3.9. [Anthropic tool choice](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use)
-- thinking with `reasoning.budget_tokens` requires a budget of at least 1024 and below the configured `max_output_tokens`. A Prompt whose effective output cap violates that bound fails with `invalid_reasoning_budget`. The agent checks effective Anthropic settings at enqueue and before each request, including for a queued Prompt after a derive.
-- `response_format` json_schema becomes `output_config.format`.
-- Usage sums input, cache creation and cache reads into the input total and takes `output_tokens` for output. When `iterations` is supplied as a list, usage sums the rows. A null value uses the top-level counts.
-
-**Finish reasons**
-
-| Neutral | Chat Completions | Anthropic |
-|---|---|---|
-| stop | `stop` | `end_turn`, `stop_sequence` |
-| length | `length` | `max_tokens`, `model_context_window_exceeded` |
-| tool_calls | `tool_calls` (`function_call`) | `tool_use` |
-| content_filter | `content_filter` | none |
-| refusal | `stop` with `message.refusal` | `refusal` |
-| invalid_output | none | `schema_enforcement_failed` |
-
-`pause_turn` from server tools is replayed as a continuation and counts against the round limit. See §3.9 for history cleanup at the limits.
-
-Both APIs use a structurally valid reply with an unrecognized finish string. It maps to `tool_calls` when the reply contains calls and to `stop` otherwise. Evidence records the raw value as `unknown_finish`. The Completion carries the last such value from the Prompt as `meta.provider_finish`.
-
-Chat Completions recognizes `finish_reason: "error"` as a provider fault on both reply paths. See §3.9.
-
-**Reserved `extra_body` keys.** The agent rejects these keys in `extra_body`.
-
-- Chat Completions reserves `model`, `messages`, `stream`, `stream_options`, `response_format`, `max_tokens`, `max_completion_tokens`, `tools`, `tool_choice`, `parallel_tool_calls`, `n`, `temperature`, `top_p`, `seed`, `stop`, and `reasoning_effort`.
-- Anthropic Messages reserves `model`, `messages`, `system`, `max_tokens`, `stream`, `tools`, `tool_choice`, `thinking`, `output_config`, `cache_control`, `temperature`, `top_p`, and `stop_sequences`.
+A structurally valid reply with an unrecognized finish string maps to `tool_calls` when it contains calls and to `stop` otherwise. Evidence records the raw value as `unknown_finish`. The Completion carries the last such value from the Prompt as `meta.provider_finish`.
 
 ### 3.6 Verbatim history
 
-An assistant entry stores its neutral Message, the request's `api` and configured `model`, and the provider's `raw` assistant message (Chat Completions) or content blocks (Anthropic). Anthropic schema enforcement failures filter the stored blocks as described in §3.9. The request copy uses normalized tool-call IDs. Chat Completions replay also converts text and refusal arrays to strings as in §3.5 and fills an absent or null function-call type.
-
-Anthropic checks a thinking block against the `system`, `tools`, and message content that preceded it. The agent advances the thinking floor through the current assistant entries, including an open tool loop, after a trim, image replacement, inline instruction fold, change to environment or attached tools, rewrite of a retained result during rollback, API switch, or ID rewrite. It also advances the floor when a schema rejection removes a call before thinking in the same entry or a derive changes `extra_body`. The comparison ignores JSON object key order. Requests omit `thinking` and `redacted_thinking` below the floor and keep other blocks, including text and tool calls. The remaining thinking forms a contiguous run. The provider-call evidence records the count as `thinking_omitted` with the latest reason (`trim`, `image_note`, `system_folded`, `tools_changed`, `extra_body_changed`, `rollback`, `api_switch`, or `id_rewrite`). A reset clears the floor. [Anthropic prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)
-
-Appending inline instructions or changing only the Anthropic model preserves thinking above the floor, including in an open tool loop. Anthropic discards blocks the destination model or account cannot read. With mismatch handling enabled and a thinking object in the request, the agent adds `thinking-binding-controls-2026-08-01` to `anthropic-beta` and sends `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`. It records the response's `input_transformations` array when present. The local floor applies in either mode. [Anthropic preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking)
-
-Within Chat Completions, a request to the same configured model replays its own raw reasoning fields, including DeepSeek's `reasoning_content` and vLLM's or OpenRouter's `reasoning` and `reasoning_details`. Entries from other models use neutral Messages. Neutral conversion omits both reasoning text and opaque reasoning. Each request that omits either records `reasoning_dropped`, counting the text and opaque values separately. DeepSeek in thinking mode with tools requires `reasoning_content` for earlier turns, so the provider may refuse a switch to DeepSeek in the middle of a tool loop.
-
-An API switch uses neutral history for all existing entries, including tool calls and their results. During restore, the agent checks the entire retained history, attached results received so far, and every queued Prompt against the destination wire module before trimming or sending a request. Queued Prompts are checked in order, and a queued `reset` allows a fresh instruction prefix. Incompatible content or settings, such as invalid inline instruction placement in retained history, unsupported media or a queued environment tool that conflicts with a new attachment, refuse the snapshot with `history_incompatible: <code>`. An active Anthropic `pause_turn` needs its provider-side continuation and refuses an API switch with `history_incompatible: paused_turn`. The thinking floor has no effect on Chat Completions requests.
-
-The agent replaces IDs in the history and queued Prompts that fail the destination pattern with deterministic `awere_<n>` IDs in provider requests. It reserves queued call IDs before assigning replacements and uses the same ID for each call and its result. Outstanding calls continue to accept results with the IDs originally sent to the environment or attached tools. Each replacement records `call_id_rewritten` with the original and new IDs. A derive that changes the API or model emits one `derive` record with the old and new values on the next advance.
+An assistant entry stores its neutral Message, the request's `api` and configured `model`, and the reply's `raw` content. See the [checkpoint guide](../llm-agent/README.md#continue-from-a-checkpoint-with-another-model) for restore checks and history across a model change or API switch.
 
 ### 3.7 Images in the history
-Every request resends retained history. Image bytes travel as base64 and each request body is recorded. AWERE's `max_body` is at most 64 MiB.
+Every request resends retained history. The mediator records each request body, including base64 image bytes, subject to the [body ceiling](../llm-agent/README.md#behaviour).
 
-When a request would carry more than `max_images_resent` images (default 4), the agent keeps the newest `ceil(max_images_resent / 2)` images plus any other images that still need their first send. With a limit of 0, only images awaiting their first send go out, including images in a Prompt and its latest tool round. The agent records their send in history after a usable provider reply. Older inline images become text such as `[image omitted: image/png, 48211 bytes, sha256:9f2c…]`. Linked images become `[image omitted: linked image]`. The notes persist in history across requests and restores. `meta.trimmed_images` counts new replacements across a Prompt's rounds. On Anthropic a replacement advances the thinking floor (§3.6).
+When a request would carry more than `max_images_resent` images, the agent keeps the newest `ceil(max_images_resent / 2)` images plus any other images that still need their first send. With a limit of 0, only images awaiting their first send go out, including images in a Prompt and its latest tool round. The agent records their send in history after a usable provider reply. Older inline images become text such as `[image omitted: image/png, 48211 bytes, sha256:9f2c…]`. Linked images become `[image omitted: linked image]`. The notes persist in history across requests and restores. `meta.trimmed_images` counts new replacements across a Prompt's rounds.
 
 ### 3.8 Links
-A `link` part makes the provider fetch content that the run does not record.
-- With `allow_links = false` (the default), a Prompt holding a link fails (`link_not_allowed`).
-- With `true`, the URL is recorded but its content is not, and each link is noted in the evidence. A re-execution against a live provider may then see different content.
+
+- With `allow_links = false`, a Prompt holding a link fails (`link_not_allowed`).
+- With `true`, the provider fetches the linked content. The recording covers the URL and provider reply, and each link is noted in the evidence. The linked content stays external.
 
 ### 3.9 Faults and retries
 **What is retried.** For the faults below, the agent retries with the same request body.
 
 - HTTP 408, 429 and 5xx.
-- an error envelope inside HTTP 200, including a Chat Completions choice-level error or a choice with `finish_reason: "error"`.
-- an empty or unparseable reply.
-- a stream error (an Anthropic `event: error` or a Chat Completions chunk with an `error` envelope or `finish_reason: "error"`).
+- an error envelope inside HTTP 200.
+- an empty or malformed reply, including the [unusable model output cases](#34-one-prompt).
+- a stream error.
 - a stream body that arrives successfully but lacks its end.
 
-HTTP 4xx replies other than 408 and 429 are never retried. This includes a 400 for thinking bound to another conversation, an unsupported inline system message or a forced tool choice the model rejects. An unknown finish string in a usable reply follows §3.5. Malformed replies remain retryable.
-
-When a Chat Completions error occurs after partial output, the failed attempt contributes no assistant content to the Completion or history. [OpenRouter errors](https://openrouter.ai/docs/api-reference/errors-and-debugging)
+HTTP 4xx replies other than 408 and 429 end attempts immediately. A usable reply with an unknown finish string follows the [finish mapping](#35-wire-formats).
 
 A mediator `sdk.NetworkError` uses its `outcome`. Retry `failed`, decline `denied`, and retry `uncertain` only with `retry.uncertain: true`. This includes cuts reported by the mediator as `upstream_response_truncated`. Each attempt records the outcome. An uncertain error without a retry goes to `on_failure`.
-
-An Anthropic `schema_enforcement_failed` reply completes with `invalid_output` and keeps the non-tool parts. The agent discards the reply's tool calls before dispatch or delivery to the caller. History keeps the remaining assistant parts in both the neutral message and `raw`. Evidence records `tool_calls_discarded` when the reply contained calls.
-
-If a paused Anthropic turn runs out of rounds or tokens, the Completion reports `tool_rounds` or `budget` and includes the latest pause's neutral content. This includes a derive that lowers the budget to the tokens already used or below before the continuation. History removes the consecutive paused assistant entries from the unfinished continuation and folds any instructions that lost that boundary as in §3.5. Evidence records `paused_assistant_removed` with the count and finish reason.
 
 **Waiting.**
 
 - Before retry *i*, wait `retry.waits[i]`. If the failed reply carries `Retry-After` in delta-seconds, wait that instead, at least 1 s and at most `retry_after_cap`. A cap below 1 s is treated as 1 s. The number of retries is always `len(retry.waits)`. An HTTP-date `Retry-After` is ignored, because resolving it needs a clock.
 - All waiting happens on the wall clock inside the handler, in one function `wait()`. Logical time does not move.
 - In AWERE 0.9.1 a replay waits again.
-- Route timeout × (1 + len(`retry.waits`)) + Σ max(`waits[i]`, `retry_after_cap`) must fit within `watchdog.advance` (3600 s by default). The 600 s preset timeout and default waits use 5 × 600 + 480 = 3480 s. `check_config` caps the wait sum at 1800 s.
+- Route timeout × (1 + len(`retry.waits`)) + Σ max(`waits[i]`, `retry_after_cap`) must fit within `watchdog.advance` (3600 s by default). The 600 s preset timeout and default waits use 5 × 600 + 480 = 3480 s. `check_config` caps Σ max(`waits[i]`, `retry_after_cap`) at 1800 s.
 
 **When retries run out**
 
@@ -447,31 +307,131 @@ A Prompt refused before its first request because the budget is exhausted uses t
 
 ### 3.10 Attached tools
 
-- **Call IDs.** The agent fills missing, empty, and repeated IDs in complete and streamed replies with `awere_<n>`. The counter survives resets and snapshots. Each fill emits `call_id_filled`. The neutral call, dispatch, and replay use the same normalized ID, including across replies. Stored raw replies keep the provider's original IDs.
+- **Call IDs.** The agent fills missing, empty, and repeated IDs in complete and streamed replies with `awere_<n>`. The counter survives resets and snapshots. Each fill emits `call_id_filled`. The neutral call, dispatch, and replay use the same normalized ID, including across replies. Use the normalized ID from the Completion or attached-tool call when replying. Stored raw replies keep the provider's original IDs.
 - **Sending.** The agent sends all attached calls from one reply at once to their instances.
   - A **tool component** is any component with In `call: ToolCall` and Out `result: ToolResult`. It answers `to=input.sender` with `after=` its duration.
 - **Collecting.** The agent collects results in call order.
   - A missing result after `tool_timeout` becomes an `is_error` result.
   - A result that arrives late, or for an unknown call, goes to the evidence and is otherwise ignored.
-- **Environment calls.** If the reply also holds environment calls, the agent emits a Completion with `finish = tool_calls` after collecting the attached results. The next Prompt must answer every environment call.
-- **Round limit.** At `max_tool_rounds`, outstanding attached calls get `is_error` results ("round limit"). The finish is `tool_rounds` unless the reply also holds environment calls (§3.4).
+- **Environment calls.** If the reply also holds environment calls, the agent emits their [Completion](#34-one-prompt) after collecting the attached results.
+- **Round limit.** At `max_tool_rounds`, outstanding attached calls get `is_error` results ("round limit"). The finish is `tool_rounds` unless the reply also holds [environment calls](#34-one-prompt).
 - **Terminal attached round.** When a reply ends the Prompt, the Completion message holds its text, refusal, and reasoning. The matching assistant step holds only its attached calls.
 - **Queueing.** The agent queues Prompts that arrive while tools are running and processes them in arrival order.
 - **Names.** Attached tools and a Prompt's tools must have distinct names.
 
 ### 3.11 Streaming
 
-`stream: true` requests server-sent events (SSE). The mediator records the whole stream as one body. The agent receives it from `ctx.fetch` after the exchange.
+With SSE the mediator records the full stream as one body. The agent receives the body from `ctx.fetch` after the exchange and rebuilds `raw` from the stream. The exchange has one logical duration.
 
-- **Chat Completions assembly**
-  - `delta.content` and the `tool_calls[index]` arguments are concatenated. The role and each indexed call's id, type and function name keep their first nonempty value. A conflicting later value makes the reply unusable.
-  - `reasoning_content` and `reasoning` are concatenated.
-  - at stream end, OpenRouter `reasoning_details` text and summary fragments with the same index, type and format are joined in arrival order. The assembled detail takes the first fragment's position and retains a consistent ID and, for text, signature when supplied. Unindexed details, encrypted entries and groups with ambiguous metadata are preserved as received. History, Completion records and same-model replay use the assembled details. The mediator's recorded HTTP response still contains the original SSE.
-  - `finish_reason` is taken from its chunk.
-  - usage is taken from the chunk with `choices: []` (OpenAI) or the last content chunk (DeepSeek, OpenRouter).
-- **Anthropic assembly** starts with `message_start`, assembles text, citations, input and thinking blocks, then reads the stop reason and cumulative usage from `message_delta`. At block stop, nonblank `input_json_delta` fragments joined together supply the input. If the total is blank or absent, the agent keeps the opening block's input, defaulting to `{}`. An input delta on a text or thinking block without an input field makes the reply unusable. A citations delta on a null list starts a new list.
-- **`raw`** is rebuilt from the deltas. Unknown message-level string fields are concatenated, and other unknown fields keep the last value. A null delta field never overwrites an accumulated value.
-- An exchange has one logical duration. Components receive the assembled reply as a single Completion.
+### 3.12 Anthropic Messages
+
+| Member of `anthropic_messages` | Wire behaviour |
+|---|---|
+| `version` | Selects the [version rules](#anthropic-common-setting-rules). |
+| `beta` | Supplies optional beta features. |
+| `system_messages` | Applies the [instruction placement policy](#anthropic-wire-conversion). |
+| `drop_mismatched_thinking` | Requests [provider-side mismatch handling](#anthropic-thinking-floor). |
+| `cache` | `system` or `tools` adds a cache breakpoint on the last block or definition. `auto` adds top-level `cache_control`. The breakpoint uses the configured `ttl`. |
+
+See the [object defaults](../llm-agent/README.md#anthropic-messages), the [network bindings for Messages](../llm-agent/README.md#anthropic-request-and-coverage) and [Tested against live services](#tested-against-live-services).
+
+#### Anthropic common setting rules
+
+- The default `path` is `/v1/messages`. Config requires `max_output_tokens`, which is sent as `max_tokens`. The agent sends `stop` as `stop_sequences`.
+- `temperature`, `top_p` and `extra_body.top_k` give `unsupported_for_version` from version `2026-10-21` onward. The agent compares calendar dates and applies the configured version's rules locally. Earlier versions send those sampling settings when supplied. OpenRouter and vLLM offer Messages-compatible endpoints with undocumented accepted `anthropic-version` values. Check the server you bind and pin `anthropic_messages.version` to `"2023-06-01"` when the server or sampling settings require it. [Anthropic API versions](https://platform.claude.com/docs/en/api/versioning) · [OpenRouter Messages support](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) · [vLLM Messages support](https://docs.vllm.ai/en/stable/serving/online_serving/)
+- `response_format` sends `json_schema` as `output_config.format`. Config and Prompt both refuse `json_object`. The Prompt refusal uses `invalid_response_format`.
+- Choose either `reasoning.effort` for adaptive thinking or `reasoning.budget_tokens` for manual extended thinking. Efforts include `low`, `medium`, `high`, `xhigh` and `max`. A budget must be at least 1024 and strictly below both the configured and effective Prompt output caps. An invalid effective budget gives `invalid_reasoning_budget`. The agent checks effective settings when enqueueing a Prompt and before each request, including after a derive.
+- Reserved `extra_body` keys are `model`, `messages`, `system`, `max_tokens`, `stream`, `tools`, `tool_choice`, `thinking`, `output_config`, `cache_control`, `temperature`, `top_p` and `stop_sequences`.
+
+#### Anthropic wire conversion
+
+- Leading system and developer messages become top-level `system` text blocks. With `system_messages: "inline"`, later instructions from a Prompt go together in their original order, after the Prompt's last user message or tool result. They form one `system` turn outside the tool-use/result pair, directly before an assistant turn or at the end of `messages`. Evidence counts repositioned messages as `system_moved` and records developer conversions as `developer_as_system`. A Prompt with later instructions needs a user message or tool result in the same Prompt. Without one, or with any later instructions in `"refuse"` mode, the agent raises `system_position`. Use `"refuse"` for models outside the availability list. An HTTP 400 for an unsupported inline system message ends attempts under the [common retry rule](#39-faults-and-retries). [Inline system message availability](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#availability)
+- The agent merges adjacent turns of the same role and records `empty_assistant_omitted` for empty assistant entries it leaves off the wire. If a user turn would follow inline instructions or the assistant boundary disappears, the agent folds the instructions into the preceding user turn as `[system] …` text blocks. A lost boundary at the tail folds when the Prompt completes, including when a paused assistant is removed. The fold persists in history, and later replay records `inline_instructions_as_user_text`. Trimming keeps inline and folded instructions with their preceding user turn. A Prompt ending with an assistant message or leaving a request assistant-last gives `assistant_last`. Internal pause continuations can end with an assistant turn.
+- Images and PDFs use base64 sources. UTF-8 plain text files use document text sources. Allowed HTTPS image and PDF links use `url` sources. Unsupported files fail with `unsupported_part` before trimming. Audio also gives `unsupported_part`, as do images, files or media links in a Prompt's assistant messages.
+- After replay and role merges, versions dated `2026-10-21` or later check the full request before sending. A top-level document in an assistant turn gives `document_in_assistant`. A document can appear inside an assistant tool result. User text with nonempty citations gives `citations_in_user`, including text inside a user search result. Assistant text can carry replayed citations. [Anthropic version migration](https://platform.claude.com/docs/en/api/migration-2026-10-21)
+- Calls and results use `tool_use` and `tool_result` blocks. Results are carried in user messages with their content, including images, and `is_error`. Declared tool names and named choices use 1–128 ASCII letters, digits, underscores and hyphens. Tool-use IDs use the same character set and have at least one character. Replayed calls keep their received names. Tool input type lists containing `"object"` narrow to `"type": "object"`, recorded as `tool_schema_narrowed` in the provider call's `wire_losses`.
+- `ToolChoice.required` maps to `any`, and `parallel_tool_calls: false` maps to `disable_parallel_tool_use`. Required and named choices with a manual thinking budget give `tool_choice_with_thinking`, including an attempted override in `extra_body`. The agent sends a forced Prompt choice with adaptive thinking or with reasoning unset. Fable 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and 5.6, and Sonnet 5.5 and 5.6 return HTTP 400 for forced choices under any thinking setting. The agent ends attempts on that response under the [common retry rule](#39-faults-and-retries). Use `auto` and set `strict: true` on tools to constrain the arguments of calls the model makes. [Anthropic tool choice](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use) · [Strict tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use)
+- The agent drops message `name` and records the omission in evidence. Usage adds cache creation and cache reads to input tokens and takes `output_tokens` for output. When `iterations` is a list, usage sums the rows. A null value uses the top-level counts.
+
+#### Anthropic thinking floor
+
+The agent stores the reply's content blocks in `raw`. Signed `thinking` and `redacted_thinking` can replay from matching raw history. Neutral history has no plain reasoning field on this wire.
+
+Anthropic checks a thinking block against the preceding `system`, `tools`, and message content. The local thinking floor is the number of earlier assistant entries whose thinking blocks the agent omits on replay. The agent advances the floor through the current assistant entries, including an open tool loop, after a trim, image replacement, inline instruction fold, change to environment or attached tools, rewrite of a retained tool result during rollback, API switch, or ID rewrite. It also advances the floor if schema enforcement removes a call before thinking in the same entry or a derive changes `extra_body`. The comparison ignores JSON object key order. Requests omit the thinking and redacted thinking below the floor while keeping text and tool calls. The remaining thinking forms a contiguous run. Provider-call evidence counts omitted blocks as `thinking_omitted` and gives the latest reason (`trim`, `image_note`, `system_folded`, `tools_changed`, `extra_body_changed`, `rollback`, `api_switch`, or `id_rewrite`). A reset clears the floor. [Anthropic prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)
+
+Appending inline instructions or changing only the model preserves thinking above the floor, including in an open tool loop. A change to `system` alone also preserves the floor. See [when the new system instruction takes effect](../llm-agent/README.md#continue-from-a-checkpoint-with-another-model). Anthropic discards blocks the destination model or account cannot read. See [account and key changes](../llm-agent/README.md#continue-an-exported-anthropic-run-with-another-key-or-account).
+
+With `drop_mismatched_thinking` enabled and a thinking object in the request, the agent adds `thinking-binding-controls-2026-08-01` to `anthropic-beta` and sends `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`. It records the reply's `input_transformations` array when present. The local floor applies in both modes. A 400 for thinking bound to another conversation follows the [common 4xx rule](#39-faults-and-retries). [Anthropic preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking)
+
+#### Anthropic streaming and finishes
+
+Streaming begins at `message_start`, assembles text, citations, tool inputs and thinking signatures, and reads the stop reason and cumulative usage from `message_delta`. At block stop, joined nonblank `input_json_delta` fragments supply the input. If their total is blank or absent, the agent keeps the opening block's input, defaulting to `{}`. An input delta on a text or thinking block without an input field makes the reply unusable. A citations delta on a null list starts a list. An `event: error` follows the [stream fault policy](#39-faults-and-retries).
+
+| Neutral finish | Anthropic stop reason |
+|---|---|
+| `stop` | `end_turn`, `stop_sequence` |
+| `length` | `max_tokens`, `model_context_window_exceeded` |
+| `tool_calls` | `tool_use` |
+| `content_filter` | None |
+| `refusal` | `refusal` |
+| `invalid_output` | `schema_enforcement_failed` |
+
+A schema enforcement failure keeps non-tool reply parts. The agent discards tool calls before dispatch or delivery to the caller and removes the calls from both the neutral message and `raw` in history. Evidence records `tool_calls_discarded` when calls were removed.
+
+A server tool's `pause_turn` continues within the round and token limits and counts against the round limit. If a limit interrupts the turn, the Completion reports `tool_rounds` or `budget` with the latest pause's neutral content. This includes a derive that lowers the budget to the tokens already used or below before the continuation. History removes consecutive paused assistant entries from the unfinished continuation and applies the instruction fold if that removes an assistant boundary. Evidence records `paused_assistant_removed` with the count and finish reason.
+
+#### Anthropic restore
+
+An active `pause_turn` needs its provider-side continuation. An API switch during that pause fails restore with `history_incompatible: paused_turn`. Changing `anthropic_messages.system_messages` from `"inline"` to `"refuse"` with retained inline instructions fails restore with `history_incompatible: system_position`. Switching to Messages can also give `history_incompatible: system_position` when retained instructions cannot be placed on this wire.
+
+### 3.13 Chat Completions
+
+| Member of `chat_completions` | Wire behaviour |
+|---|---|
+| `token_field` | Names the output limit field on the wire. |
+| `seed` | Sent as `seed` when supplied. |
+| `stream_usage` | Adds `stream_options.include_usage: true` when streaming unless set to `false`. |
+| `tool_images` | Applies the [image policy for tool results](../llm-agent/README.md#chat-completions). |
+
+See the [object defaults and provider notes](../llm-agent/README.md#chat-completions), the [network bindings for Chat Completions](../llm-agent/README.md#chat-completions-request-and-coverage) and [Tested against live services](#tested-against-live-services).
+
+#### Chat Completions common setting rules
+
+- The default `path` is `/v1/chat/completions`. If both the Prompt and config leave `max_output_tokens` unset, the agent omits the output token field. It sends `temperature`, `top_p` and `stop` when supplied.
+- `reasoning.effort` is sent as `reasoning_effort`, with values including `none`, `minimal`, `low`, `medium`, `high` and `xhigh`. Config refuses `reasoning.budget_tokens` at `/reasoning/budget_tokens`.
+- `response_format` supports `json_schema` and `json_object`.
+- Reserved `extra_body` keys are `model`, `messages`, `stream`, `stream_options`, `response_format`, `max_tokens`, `max_completion_tokens`, `tools`, `tool_choice`, `parallel_tool_calls`, `n`, `temperature`, `top_p`, `seed`, `stop` and `reasoning_effort`.
+
+#### Chat Completions wire conversion
+
+- Roles are `system`, `developer`, `user`, `assistant` and `tool`. Instructions can appear in the middle of the conversation. Trimming keeps instructions immediately before a user turn with that turn and preserves their role. Message names are supported for roles other than `tool`. Omitted tool message names record `tool_message_name`.
+- A message with only text or JSON parts goes out as a newline-joined string in every role. User messages with media use arrays. These carry image data URLs, opt-in HTTPS image links, WAV and MP3 `input_audio`, and inline `file` with `file_data` and `filename`. Unsupported media, inline media in system, developer or assistant messages, and file links fail with `unsupported_part`. Images in tool results use `tool_images`.
+- Assistant messages carry text, refusal and function calls. The wire groups text and calls, losing their interleaving. The agent joins multiple refusals and tool result text with newlines. Structured tool results without text use JSON fallback, and tool errors add a leading `[error]` line. The agent records conversion losses in evidence.
+- Function definitions carry `name`, `description`, `parameters` and `strict`. Definitions and caller-supplied calls use 1–64 ASCII letters, digits, underscores and hyphens. Type lists containing `"object"` are preserved for attached and environment tool definitions. Tool choice supports `auto`, `none`, `required` and a named function, with `parallel_tool_calls` support. Empty or blank function arguments decode to `{}`. The original string stays in `raw`.
+- Usage includes input and output tokens, cache reads and writes, and reasoning tokens.
+- The agent requests one choice. The neutral format has no representation for `n` greater than 1, `logprobs` or `top_logprobs`, `logit_bias`, presence and frequency penalties, audio output (`modalities`, `audio`), custom tools, `prediction`, the `allowed_tools` tool choice, `file_id`, web search options, `store`, `metadata`, `service_tier`, `user`, or the deprecated `functions` and `function_call`. Provider request fields can pass through via `extra_body` subject to its reserved keys.
+
+#### Chat Completions reasoning replay
+
+On the same API and configured model, the agent replays the raw assistant message with its reasoning fields, such as DeepSeek's `reasoning_content` and vLLM's or OpenRouter's `reasoning` and `reasoning_details`. Entries from other models use neutral Messages. Neutral conversion omits reasoning text and opaque reasoning, counting them separately as `reasoning_dropped` on each request that omits either. The Messages thinking floor has no effect on these requests.
+
+Replay converts assistant content arrays of text and refusal parts into string fields and sends other arrays verbatim. It fills in `"type": "function"` for calls with missing or null type in the request copy. For verbatim content arrays, the input estimate counts parts other than text and refusals at four serialized JSON characters per token. The [trim estimate](../llm-agent/README.md#behaviour) counts `reasoning_details` separately from the text in `reasoning_content` or its fallback, `reasoning`.
+
+In streamed replies, OpenRouter `reasoning_details` text and summary fragments with matching index, type and format join in arrival order at stream end. The assembled detail takes the first fragment's position and retains a consistent ID and, for text, signature when supplied. The agent preserves encrypted entries, unindexed details and groups with ambiguous metadata as received. History, Completion records and same-model replay use the assembled details. The recorded HTTP response retains the original SSE, and unstreamed replies retain their original `reasoning_details`.
+
+#### Chat Completions streaming and finishes
+
+- The agent concatenates `delta.content`, refusal text and the `tool_calls[index]` arguments. The role and each indexed call's ID, type and function name keep their first nonempty value. A conflicting later value makes the reply unusable.
+- The agent concatenates `reasoning_content` and `reasoning`. Unknown message-level string fields are concatenated, and other unknown fields keep the last value. Null delta fields leave accumulated values in place.
+- The agent takes `finish_reason` from the chunk that supplies it. It reads usage from the chunk with `choices: []` (OpenAI) or the last content chunk (DeepSeek, OpenRouter).
+- An error envelope in a chunk or at choice level, or `finish_reason: "error"` on either reply path, is a retryable provider fault. If an error arrives after partial output, the failed attempt contributes no assistant content to the Completion or history. [OpenRouter errors](https://openrouter.ai/docs/api-reference/errors-and-debugging)
+
+| Finish reason | Neutral finish |
+|---|---|
+| `stop` | `stop` or `refusal` with `message.refusal` |
+| `length` | `length` |
+| `tool_calls`, `function_call` | `tool_calls` |
+| `content_filter` | `content_filter` |
 
 ## 4. Provider presets (`llm-agent/presets/`)
 

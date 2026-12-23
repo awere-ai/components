@@ -3,7 +3,9 @@
     "api": "chat_completions",
     "model": "<model>",
     "path": "/v1beta/openai/chat/completions",
-    "stream_usage": false
+    "chat_completions": {
+      "stream_usage": false
+    }
   },
   "route": {
     "generativelanguage.googleapis.com": {

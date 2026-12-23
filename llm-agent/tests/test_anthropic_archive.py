@@ -12,7 +12,7 @@ import pytest
 
 from awere_ai_llm_agent import sse
 from awere_ai_llm_agent.history import Entry
-from awere_ai_llm_agent.schemas import Cache, Reasoning
+from awere_ai_llm_agent.schemas import Reasoning
 from awere_ai_llm_agent.wire import anthropic_messages as wire
 from test_anthropic import an_config, p
 
@@ -115,7 +115,8 @@ def test_anthropic_archive_requests(archive):
             model=sample.get("model", "example-model"), max_output_tokens=sample.get("max_tokens", 1024),
             stream=sample.get("stream", False), allow_links=True,
             reasoning=Reasoning(effort="medium") if "thinking" in sample else None,
-            cache=Cache(system=breakpoint is not None, auto=auto) if breakpoint or auto else None,
+            anthropic_messages={"cache": {"system": breakpoint is not None, "auto": auto}}
+            if breakpoint or auto else None,
         )
         body, _ = wire.request(entries, p.Prompt(
             tools=[p.ToolDefinition(**tool) for tool in tools],

@@ -21,7 +21,6 @@ from . import Reply, fill_call_ids, tool_input_schema
 
 API = "anthropic_messages"
 VERSION_2026_10_21 = date(2026, 10, 21)
-DEFAULT_VERSION = VERSION_2026_10_21.isoformat()
 THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 reserved = frozenset({
     "model", "messages", "system", "max_tokens", "stream", "tools", "tool_choice",
@@ -33,23 +32,40 @@ IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 DOCUMENT_TYPES = frozenset({"application/pdf", "text/plain"})
 
 
+def check_config(config):
+    version = config.anthropic_settings.version
+    try:
+        parsed_version = date.fromisoformat(version)
+        if parsed_version.isoformat() != version:
+            raise ValueError
+    except ValueError:
+        raise sdk.Invalid("/anthropic_messages/version", "use a date in YYYY-MM-DD format") from None
+    if parsed_version >= VERSION_2026_10_21:
+        for setting in ("temperature", "top_p"):
+            if getattr(config, setting) is not None:
+                raise sdk.Invalid(f"/{setting}", f"unsupported_for_version: {setting} is unavailable in {version}")
+        if "top_k" in config.extra_body:
+            raise sdk.Invalid("/extra_body/top_k", f"unsupported_for_version: top_k is unavailable in {version}")
+
+
 def drop_mismatched_thinking(config):
     reasoning = config.reasoning
-    return config.anthropic_drop_mismatched_thinking and reasoning is not None and (
+    return config.anthropic_settings.drop_mismatched_thinking and reasoning is not None and (
         reasoning.effort is not None or reasoning.budget_tokens is not None
     )
 
 
-def version_header(config):
-    return DEFAULT_VERSION if config.anthropic_version is None else config.anthropic_version
+def allows_inline_system(config):
+    return config.anthropic_settings.system_messages == "inline"
 
 
 def headers(config):
+    dialect = config.anthropic_settings
     result = {
         "content-type": "application/json",
-        "anthropic-version": version_header(config),
+        "anthropic-version": dialect.version,
     }
-    betas = list(config.anthropic_beta or [])
+    betas = list(dialect.beta)
     if drop_mismatched_thinking(config) and THINKING_BINDING_BETA not in betas:
         betas.append(THINKING_BINDING_BETA)
     beta = ",".join(betas)
@@ -190,7 +206,7 @@ def _inline_system_folds(history, config, removed_pause):
 
 
 def fold_inline_system(history, config, *, removed_pause=False):
-    if config.anthropic_system_messages != "inline" or not any(
+    if not allows_inline_system(config) or not any(
         entry.message.role in INSTRUCTIONS for entry in history.entries[history.instructions:]
     ):
         return
@@ -211,6 +227,7 @@ def fold_inline_system(history, config, *, removed_pause=False):
 
 
 def _history(entries, config, losses, leading_instructions):
+    inline_system = allows_inline_system(config)
     system, messages = [], []
     leading = True
     for index, entry in enumerate(entries):
@@ -227,7 +244,7 @@ def _history(entries, config, losses, leading_instructions):
             if top_level:
                 system.extend(_blocks(message.content, config, losses))
                 continue
-            if config.anthropic_system_messages == "refuse":
+            if not inline_system:
                 raise sdk.Fail("System and developer messages must come first", code="system_position")
             role = "system"
         leading = False
@@ -316,7 +333,7 @@ def _is_cited_text(block):
 
 
 def _check_versioned_message_blocks(messages, config):
-    if date.fromisoformat(version_header(config)) < VERSION_2026_10_21:
+    if date.fromisoformat(config.anthropic_settings.version) < VERSION_2026_10_21:
         return
     for message in messages:
         role, blocks = message["role"], message["content"]
@@ -370,8 +387,9 @@ def request(history, prompt, config, *, leading_instructions=None):
         output["format"] = {"type": "json_schema", "schema": format.schema}
     if output:
         body["output_config"] = output
-    if config.cache is not None:
-        _add_cache(body, config.cache)
+    cache = config.anthropic_settings.cache
+    if cache is not None:
+        _add_cache(body, cache)
     return body, losses
 
 

@@ -7,7 +7,7 @@ import pytest
 
 from awere_ai_llm_agent.agent import Agent, PROVIDER_KEY, PROVIDER_TOKEN
 from awere_ai_llm_agent.history import Entry
-from awere_ai_llm_agent.schemas import Cache, Reasoning, Retry
+from awere_ai_llm_agent.schemas import Reasoning, Retry
 from awere_ai_llm_agent.wire import anthropic_messages as wire
 from test_agent import (
     FIXTURES, attached, bind_open, config, driver_for, fixture, output, p, send_result,
@@ -101,7 +101,7 @@ def test_anthropic_refuses_unsupported_parts(part, options, code):
 @pytest.mark.parametrize("role", ["system", "developer"])
 @pytest.mark.parametrize(("previous_turn", "mode"), [(True, "inline"), (False, "refuse"), (True, "refuse")])
 def test_anthropic_system_position(role, previous_turn, mode):
-    driver, requests = an_driver(answer(), anthropic_system_messages=mode)
+    driver, requests = an_driver(answer(), anthropic_messages={"system_messages": mode})
     with driver:
         if previous_turn:
             turn(driver)
@@ -146,7 +146,7 @@ def test_anthropic_merges_adjacent_roles_and_tool_results():
 @pytest.mark.parametrize("role", ["user", "assistant", "system", "developer"])
 def test_prompt_tool_result_must_immediately_follow_its_assistant(api, role):
     driver, requests = driver_for(api=api, max_output_tokens=1024,
-                                  anthropic_system_messages="refuse" if api == wire.API else "inline")
+                                  anthropic_messages={"system_messages": "refuse"} if api == wire.API else None)
     if role == "assistant":
         intervening = [call_message("other-call"), result_message("other-call", content=[])]
     else:
@@ -202,7 +202,6 @@ def test_anthropic_reasoning_and_output_format_share_output_config():
 
 
 @pytest.mark.parametrize(("changes", "pointer"), [
-    ({"tool_images": "refuse"}, "/tool_images"),
     ({"reasoning": Reasoning(effort="max", budget_tokens=1024)}, "/reasoning/budget_tokens"),
     ({"tools": [attached("invalid.name")]}, "/tools/0/tool/name"),
     *[({"extra_body": {key: None}}, "/extra_body") for key in sorted(wire.reserved)],
@@ -254,7 +253,7 @@ def test_anthropic_cache_control_placement(ttl, control):
         Entry(user("Question")),
         Entry(p.Message(role="assistant", content=[]), [THINKING, REDACTED], wire.API, "example-model"),
     ]
-    conf = an_config(cache=Cache(system=True, tools=True, auto=True, ttl=ttl))
+    conf = an_config(anthropic_messages={"cache": {"system": True, "tools": True, "auto": True, "ttl": ttl}})
     body, _ = wire.request(history, p.Prompt(tools=[tool("one"), tool("two")]), conf)
     assert body["cache_control"] == control
     for blocks in (body["system"], body["tools"]):
@@ -276,7 +275,9 @@ def test_anthropic_preset_covers_both_credentials(monkeypatch, need, header, var
     host, = preset["route"]
     monkeypatch.setenv(variable, "fixture")
     monkeypatch.setenv("AWERE_NETWORK_BINDINGS", json.dumps({need: host}))
-    options = {**preset["config"], "anthropic_beta": ["first-beta", "second-beta"]}
+    options = {**preset["config"], "anthropic_messages": {
+        **preset["config"]["anthropic_messages"], "beta": ["first-beta", "second-beta"],
+    }}
     driver, requests = driver_for(answer(), max_context_tokens=8192, **options)
     with driver:
         turn(driver)
@@ -285,11 +286,11 @@ def test_anthropic_preset_covers_both_credentials(monkeypatch, need, header, var
     headers = dict(requests[0].headers)
     headers.pop("host", None)
     assert headers == {
-        "content-type": "application/json", "anthropic-version": preset["config"]["anthropic_version"],
+        "content-type": "application/json", "anthropic-version": preset["config"]["anthropic_messages"]["version"],
         "anthropic-beta": "first-beta,second-beta", header: value,
     }
     assert set(headers) <= set(preset["route"][host]["request_headers"])
-    assert wire.headers(an_config(anthropic_beta=[])) == {
+    assert wire.headers(an_config(anthropic_messages={"beta": []})) == {
         "content-type": "application/json", "anthropic-version": "2026-10-21",
     }
 
@@ -391,7 +392,8 @@ def test_anthropic_pause_turn_replays_unknown_blocks(limit, finish, count):
 
 def test_anthropic_attached_round_replays_thinking_bytes():
     driver, requests = an_driver(fixture("own/anthropic/attached.sse"), fixture("own/anthropic/final.sse"),
-                                 stream=True, tools=[attached()], cache=Cache(system=True, tools=True))
+                                 stream=True, tools=[attached()],
+                                 anthropic_messages={"cache": {"system": True, "tools": True}})
     with driver:
         turn(driver)
         call = driver.outputs(Agent.tool_call)[0].value

@@ -32,6 +32,7 @@ class PromptChecker:
 
     The default config uses Chat Completions. Supply an agent Config to match
     another deployment, or use anthropic_thinking() for offline Messages tests.
+    Both built-in configs use the selected dialect's default settings.
     """
 
     def __init__(self, config: Config | None = None):

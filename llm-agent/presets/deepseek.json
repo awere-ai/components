@@ -3,7 +3,9 @@
     "api": "chat_completions",
     "model": "<model>",
     "path": "/chat/completions",
-    "token_field": "max_tokens"
+    "chat_completions": {
+      "token_field": "max_tokens"
+    }
   },
   "route": {
     "api.deepseek.com": {

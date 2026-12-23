@@ -31,6 +31,11 @@ AUDIO_FORMAT = {
 }
 
 
+def check_tool_result_image(config):
+    if config.chat_settings.tool_images == "refuse":
+        raise sdk.Fail("Tool result images are disabled", code="unsupported_part")
+
+
 def headers(config):
     return {"content-type": "application/json"}
 
@@ -201,6 +206,7 @@ def _tools(tools, losses):
 
 
 def request(history, prompt, config, *, leading_instructions=None):
+    dialect = config.chat_settings
     losses = []
     body = {
         **config.extra_body,
@@ -210,11 +216,14 @@ def request(history, prompt, config, *, leading_instructions=None):
     }
     limit = prompt.max_output_tokens or config.max_output_tokens
     if limit is not None:
-        body[config.token_field or "max_completion_tokens"] = limit
-    for key in ("temperature", "top_p", "seed", "stop"):
-        value = getattr(config, key)
-        if value is not None and value is not sdk.ABSENT:
+        body[dialect.token_field] = limit
+    for key in ("temperature", "top_p"):
+        if (value := getattr(config, key)) is not None:
             body[key] = value
+    if dialect.seed is not None:
+        body["seed"] = dialect.seed
+    if config.stop is not sdk.ABSENT and config.stop is not None:
+        body["stop"] = config.stop
     if config.reasoning is not None and config.reasoning.effort is not None:
         body["reasoning_effort"] = config.reasoning.effort
     if prompt.tools:
@@ -234,7 +243,7 @@ def request(history, prompt, config, *, leading_instructions=None):
             body["response_format"]["json_schema"] = {
                 "name": format.name or "response", "schema": format.schema, "strict": format.strict,
             }
-    if config.stream and config.stream_usage is not False:
+    if config.stream and dialect.stream_usage:
         body["stream_options"] = {"include_usage": True}
     return body, losses
 

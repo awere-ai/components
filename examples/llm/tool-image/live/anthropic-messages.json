@@ -22,7 +22,9 @@
         "path": "/v1/messages",
         "stream": true,
         "max_output_tokens": 2048,
-        "anthropic_version": "2026-10-21",
+        "anthropic_messages": {
+          "version": "2026-10-21"
+        },
         "max_context_tokens": 16384,
         "token_budget": 120000,
         "tools": [

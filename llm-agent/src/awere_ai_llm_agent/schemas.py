@@ -1,5 +1,6 @@
 """Public configuration for the LLM agent."""
 
+from functools import cached_property
 from typing import Annotated, Literal
 
 import awere_sdk as sdk
@@ -30,6 +31,21 @@ class Cache(sdk.Struct):
     ttl: Literal["5m", "1h"] = "5m"
 
 
+class AnthropicMessages(sdk.Struct):
+    version: str = "2026-10-21"
+    beta: list[str] = []
+    system_messages: Literal["inline", "refuse"] = "inline"
+    drop_mismatched_thinking: bool = False
+    cache: Cache | None = None
+
+
+class ChatCompletions(sdk.Struct):
+    token_field: Literal["max_completion_tokens", "max_tokens"] = "max_completion_tokens"
+    seed: int | None = None
+    stream_usage: bool = True
+    tool_images: Literal["follow_up_user", "refuse"] = "follow_up_user"
+
+
 class AttachedTool(sdk.Struct):
     tool: ToolDefinition
     instance: Name
@@ -37,42 +53,45 @@ class AttachedTool(sdk.Struct):
 
 @sdk.schema(id="awere-ai.llm-agent.config", version="1.0")
 class Config(sdk.Struct):
+    """Agent behavior and settings for the selected dialect."""
+
     api: Literal["chat_completions", "anthropic_messages"]
     model: Annotated[str, sdk.MinLength(1)]
     max_context_tokens: Positive
     path: str | None = None
     scheme: Literal["https", "http"] = "https"
     port: Annotated[int, sdk.Min(1), sdk.Max(65535)] | None = None
-    anthropic_version: str | None = None
-    anthropic_beta: list[str] | None = None
-    anthropic_system_messages: Literal["inline", "refuse"] = "inline"
-    anthropic_drop_mismatched_thinking: bool = False
     expect_model: list[str] | None = None
     system: str | None = None
     max_output_tokens: Positive | None = None
     output_reserve: Positive = 4096
     trim_to: TrimFraction = "0.7"
-    token_field: Literal["max_completion_tokens", "max_tokens"] | None = None
     temperature: float | None = None
     top_p: float | None = None
-    seed: int | None = None
     stop: sdk.JsonValue | sdk.Absent = sdk.ABSENT
     reasoning: Reasoning | None = None
-    cache: Cache | None = None
     response_format: ResponseFormat | None = None
     stream: bool = False
-    stream_usage: bool | None = None
     extra_body: dict[str, sdk.JsonValue] = {}
     max_images_resent: Nonnegative = 4
     image_token_estimate: Nonnegative = 1000
     tools: list[AttachedTool] = []
     max_tool_rounds: Nonnegative = 8
     tool_timeout: Duration = "60"
-    tool_images: Literal["follow_up_user", "refuse"] | None = None
     allow_links: bool = False
     retry: Retry | None = None
     token_budget: Nonnegative | None = None
     on_failure: Literal["fail", "skip"] = "fail"
+    anthropic_messages: AnthropicMessages | None = None
+    chat_completions: ChatCompletions | None = None
+
+    @cached_property
+    def anthropic_settings(self) -> AnthropicMessages:
+        return self.anthropic_messages or AnthropicMessages()
+
+    @cached_property
+    def chat_settings(self) -> ChatCompletions:
+        return self.chat_completions or ChatCompletions()
 
     @property
     def endpoint_path(self) -> str:

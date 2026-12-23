@@ -120,7 +120,7 @@ def _spec(port, *, extra_header, plain, api):
                     "tools": [{"tool": {"name": "lookup", "input_schema": {}}, "instance": "tool"}],
                     "retry": {"waits": []}, "tool_timeout": "1",
                     **({"max_output_tokens": 1024, "stream": True,
-                        "anthropic_beta": ["first-beta", "second-beta"]} if anthropic else {}),
+                        "anthropic_messages": {"beta": ["first-beta", "second-beta"]}} if anthropic else {}),
                 },
                 "network": [HOST], "network_bindings": {need: HOST},
                 "credentials": {need: "fixture"},

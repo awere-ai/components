@@ -8,8 +8,7 @@ from .external.awere_ai_messages_prompt_v1_0 import (
     PartAudio, PartFile, PartImage, PartLink, PartReasoning, PartRefusal, PartText,
     PartToolCall, PartToolResult, ToolChoiceRequired, ToolChoiceTool,
 )
-from .wire import REGISTRY, anthropic_messages
-from .wire.chat_completions import AUDIO_FORMAT
+from .wire import REGISTRY, anthropic_messages, chat_completions
 
 
 THINKING_BUDGET_ERROR = "reasoning.budget_tokens must be at least 1024 and below max_output_tokens"
@@ -61,8 +60,7 @@ def check_tool_content(parts, config):
             raise sdk.Fail("This part cannot be sent in a Chat Completions tool result",
                            code="unsupported_part")
         if isinstance(part, PartImage) or isinstance(part, PartLink) and part.kind == "image":
-            if config.tool_images == "refuse":
-                raise sdk.Fail("Tool result images are disabled", code="unsupported_part")
+            chat_completions.check_tool_result_image(config)
 
 
 def _check_part(part, config):
@@ -89,7 +87,7 @@ def _check_part(part, config):
     elif isinstance(part, PartAudio):
         if anthropic:
             raise sdk.Fail("Anthropic Messages does not carry audio", code="unsupported_part")
-        if part.data.media_type not in AUDIO_FORMAT:
+        if part.data.media_type not in chat_completions.AUDIO_FORMAT:
             raise sdk.Fail("Chat Completions audio must be WAV or MP3", code="unsupported_part")
     elif anthropic and isinstance(part, PartImage) and part.data.media_type not in anthropic_messages.IMAGE_TYPES:
         raise sdk.Fail("Unsupported Anthropic image media type", code="unsupported_part")

@@ -25,8 +25,9 @@ provider bound to loopback. The first request leads to one `chart` call.
 The second request carries its result and the provider answers that the
 middle bar is tallest.
 
-The runner checks the actual second request against the
-[agent design](../../../docs/llm.md#35-wire-formats).
+The runner checks the actual second request against the wire conversions for
+[Chat Completions](../../../docs/llm.md#chat-completions-wire-conversion) and
+[Anthropic Messages](../../../docs/llm.md#anthropic-wire-conversion).
 
 | API | Tool pairing and image |
 | --- | --- |

@@ -57,7 +57,7 @@ def test_live_plan(live_experiment, spec_path, provider, budget, agents):
         config = instance["config"]
         assert "retry" not in config
         assert config["stream"] is True
-        assert "stream_usage" not in config
+        assert "stream_usage" not in (config.get("chat_completions") or {})
         assert config["token_budget"] == budget
         assert config["max_output_tokens"] == 2048
         if spec_path.startswith("discussion/"):

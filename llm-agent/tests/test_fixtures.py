@@ -94,7 +94,7 @@ def test_ollama_documented_compatibility_fields():
 
     source = (FIXTURES / "ollama/ollama-chat-completions-supported-fields.md").read_text()
     preset = json.loads((FIXTURES.parents[1] / "presets/ollama.json").read_text())
-    config = Config(**preset["config"], max_context_tokens=4096, stream=True)
+    config = Config.from_json(preset["config"] | {"max_context_tokens": 4096, "stream": True})
     wire, _ = chat_completions.request([], Prompt(), config)
     for field in wire.keys() - {"messages"}:
         assert f"[x] `{field}`" in source

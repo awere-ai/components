@@ -3,7 +3,9 @@
     "api": "chat_completions",
     "model": "<model>",
     "path": "/api/v1/chat/completions",
-    "stream_usage": false
+    "chat_completions": {
+      "stream_usage": false
+    }
   },
   "route": {
     "openrouter.ai": {

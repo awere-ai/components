@@ -4,7 +4,6 @@ import json
 import os
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
-from datetime import date
 from fractions import Fraction
 
 import awere_sdk as sdk
@@ -30,11 +29,10 @@ MIN_INPUT_TOKENS = 1024
 CONTEXT_TOO_SMALL = f"Reserve at least {MIN_INPUT_TOKENS} tokens for input after the output reserve"
 DERIVE_FIELDS = frozenset({
     "api", "model", "path", "scheme", "port",
-    "anthropic_version", "anthropic_beta", "cache",
-    "anthropic_system_messages", "anthropic_drop_mismatched_thinking", "trim_to",
-    "max_output_tokens", "max_context_tokens", "output_reserve", "token_field", "seed", "stop", "reasoning",
-    "response_format", "stream", "stream_usage", "temperature", "top_p", "extra_body",
-    "tools", "max_tool_rounds", "tool_timeout", "tool_images", "max_images_resent",
+    "anthropic_messages", "chat_completions", "trim_to",
+    "max_output_tokens", "max_context_tokens", "output_reserve", "stop", "reasoning",
+    "response_format", "stream", "temperature", "top_p", "extra_body",
+    "tools", "max_tool_rounds", "tool_timeout", "max_images_resent",
     "image_token_estimate", "allow_links", "retry", "token_budget", "on_failure",
     "expect_model", "system",
 })
@@ -73,6 +71,16 @@ def _prompt_trim_target(prompt, config):
 
 def _budget_exhausted(state, config):
     return config.token_budget is not None and state.tokens_used >= config.token_budget
+
+
+def _config_changed(config: Config, previous: Config) -> bool:
+    """Compare common fields and the effective settings of the selected dialect."""
+    if any(getattr(config, item.name) != getattr(previous, item.name)
+           for item in fields(config) if item.name not in ("anthropic_messages", "chat_completions")):
+        return True
+    if config.api == "anthropic_messages":
+        return config.anthropic_settings != previous.anthropic_settings
+    return config.chat_settings != previous.chat_settings
 
 
 @dataclass
@@ -158,14 +166,6 @@ class Agent(sdk.Component[Config, State]):
     ) + (sdk.Need("provider_open", bound=True, optional=True),)
 
     def check_config(self, config: Config) -> None:
-        incompatible = (
-            ("cache", "anthropic_version", "anthropic_beta")
-            if config.api == "chat_completions"
-            else ("seed", "token_field", "stream_usage", "tool_images")
-        )
-        for name in incompatible:
-            if getattr(config, name) is not None:
-                raise sdk.Invalid(f"/{name}", f"{name} does not apply to {config.api}")
         extra_choice = config.extra_body.get("tool_choice")
         if (config.api == "anthropic_messages" and config.reasoning is not None
                 and config.reasoning.budget_tokens is not None
@@ -177,19 +177,7 @@ class Agent(sdk.Component[Config, State]):
             names = ", ".join(sorted(blocked))
             raise sdk.Invalid("/extra_body", f"reserved request fields: {names}")
         if config.api == "anthropic_messages":
-            version = anthropic_messages.version_header(config)
-            try:
-                parsed_version = date.fromisoformat(version)
-                if parsed_version.isoformat() != version:
-                    raise ValueError
-            except ValueError:
-                raise sdk.Invalid("/anthropic_version", "use a date in YYYY-MM-DD format") from None
-            if parsed_version >= anthropic_messages.VERSION_2026_10_21:
-                for setting in ("temperature", "top_p"):
-                    if getattr(config, setting) is not None:
-                        raise sdk.Invalid(f"/{setting}", f"unsupported_for_version: {setting} is unavailable in {version}")
-                if "top_k" in config.extra_body:
-                    raise sdk.Invalid("/extra_body/top_k", f"unsupported_for_version: top_k is unavailable in {version}")
+            anthropic_messages.check_config(config)
             if config.max_output_tokens is None:
                 raise sdk.Invalid("", "max_output_tokens is required for Anthropic Messages")
             if config.response_format is not None and config.response_format.kind == "json_object":
@@ -249,7 +237,7 @@ class Agent(sdk.Component[Config, State]):
         for item in fields(config):
             if item.name not in DERIVE_FIELDS and getattr(config, item.name) != getattr(previous, item.name):
                 raise sdk.Refuse(f"config_change_not_allowed: set_config cannot change {item.name}")
-        if config != previous:
+        if _config_changed(config, previous):
             attachments = {item.tool.name: item.instance for item in config.tools}
             environment = state.environment_tools
             if state.active is not None:
@@ -277,8 +265,9 @@ class Agent(sdk.Component[Config, State]):
                         _prompt_trim_target(prompt, config)
                 except sdk.Fail as error:
                     raise sdk.Refuse(f"{error.code}: {error.message}") from None
-            if (config.api == "anthropic_messages" and previous.anthropic_system_messages == "inline"
-                    and config.anthropic_system_messages == "refuse" and any(
+            if (config.api == "anthropic_messages"
+                    and anthropic_messages.allows_inline_system(previous)
+                    and not anthropic_messages.allows_inline_system(config) and any(
                         entry.message.role in INSTRUCTIONS
                         for entry in state.history.entries[state.history.instructions:]
                     )):
@@ -478,7 +467,7 @@ class Agent(sdk.Component[Config, State]):
                 later.append(index)
         moved = 0
         if later:
-            if config.anthropic_system_messages == "refuse":
+            if not anthropic_messages.allows_inline_system(config):
                 raise sdk.Fail("System and developer messages must come first", code="system_position")
             if last_user is None:
                 raise sdk.Fail("Inline instructions require a user or tool-result turn in the Prompt",

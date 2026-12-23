@@ -17,26 +17,22 @@ presets allow `(100 + 1) × (1 + 8) × (1 + 4) = 4545` requests per member.
 Recalculate the limit when those settings change. A low cap can cause a
 mediator denial mid-run even if every earlier request succeeded.
 
-The Anthropic Messages preset pins `anthropic_version` to `2026-10-21` and
-supplies the required `max_output_tokens`. The agent applies the version
-rules locally and omits `temperature`, `top_p` and `top_k` at that version.
-[Anthropic API versions](https://platform.claude.com/docs/en/api/versioning)
+`anthropic.json` is the only preset that uses `anthropic_messages`. It pins
+`anthropic_messages.version` to `"2026-10-21"` and supplies the required
+`max_output_tokens`. See [version and sampling rules](../../docs/llm.md#anthropic-common-setting-rules)
+for choosing a version on a Messages-compatible server.
 
-`anthropic.json` is the only preset that uses `anthropic_messages`. The
-OpenRouter and vLLM presets both use `chat_completions`. Messages-compatible
-servers such as OpenRouter and vLLM leave their accepted `anthropic-version`
-values undocumented. Pin `"anthropic_version": "2023-06-01"` in a Messages
-preset when the server or the sampling settings require it. [OpenRouter Messages support](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) [vLLM Messages support](https://docs.vllm.ai/en/stable/serving/online_serving/)
+The Messages preset's thinking and tool settings follow the
+[Anthropic tool choice and model rules](../../docs/llm.md#anthropic-wire-conversion).
 
-For models that reject a forced tool choice, use `auto` with `strict: true`
-on the tool definitions. Strict mode constrains the arguments if the model
-calls the tool. [Anthropic tool choice and model support](../README.md#anthropic-messages-coverage)
+OpenRouter and Gemini set `chat_completions.stream_usage: false`. DeepSeek
+sets `chat_completions.token_field: "max_tokens"`.
 
 The Chat Completions presets omit the cap and reserve 4096 tokens locally by default.
 Set `max_context_tokens` at least 1024 above that cap or reserve. With the
 presets' default 4096, the minimum is 5120.
-When changing models at a checkpoint, use the [derive example](../README.md#continue-from-a-checkpoint-with-another-model).
-In either API, send tool results with the call IDs supplied by the agent.
+When changing models or APIs at a checkpoint, use the [derive examples](../README.md#continue-from-a-checkpoint-with-another-model).
+See [tool result call IDs](../../docs/llm.md#310-attached-tools).
 
 ## Test status
 
@@ -45,8 +41,7 @@ In either API, send tool results with the call IDs supplied by the agent.
   2,048-token output cap in place of the preset's 4,096-token cap.
 - `openrouter.json` is marked `from the documentation, not tested`.
   The live runs used its route and headers with `qwen/qwen3.7-flash` and
-  `mistralai/mistral-5-nano`. They requested usage in the stream. The preset
-  sets `stream_usage: false`.
+  `mistralai/mistral-5-nano`. Those runs requested usage in the stream.
 - The remaining presets are marked `from the documentation, not tested`.
 
 [Live test coverage](../../docs/llm.md#tested-against-live-services)
