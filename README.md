@@ -87,3 +87,5 @@ Live runs covered Anthropic Messages with `claude-haiku-5-5` and OpenRouter Chat
 ## Licence
 
 Apache-2.0, see [LICENSE](LICENSE). Test fixtures copied from third-party documentation carry their own licence notice next to them.
+
+See [Contributing](CONTRIBUTING.md) to get started and [Security](SECURITY.md) to report a vulnerability.

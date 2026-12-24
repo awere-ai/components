@@ -149,6 +149,7 @@ def mixed_run(tmp_path, releases):
 
     with ThreadingHTTPServer(("127.0.0.1", 0), FakeProvider) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(tmp_path / "server.pem", tmp_path / "server.key")
         server.socket = tls.wrap_socket(server.socket, server_side=True)
         worker = Thread(target=server.serve_forever)
